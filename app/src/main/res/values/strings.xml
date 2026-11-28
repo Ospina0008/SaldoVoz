@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">VozFinanzas</string>
+    <string name="notif_channel_name">Escucha de Comandos Financieros</string>
+    <string name="notif_channel_desc">Mantiene activa la detección offline de palabra clave</string>
+</resources>

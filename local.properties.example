@@ -1,0 +1,6 @@
+# Copia este archivo como local.properties en la raíz del proyecto
+sdk.dir=C:\\Users\\TU_USUARIO\\AppData\\Local\\Android\\Sdk
+
+# Claves requeridas para el MVP:
+GEMINI_API_KEY=TU_GEMINI_API_KEY_AQUI
+PICOVOICE_ACCESS_KEY=TU_PICOVOICE_ACCESS_KEY_AQUI
