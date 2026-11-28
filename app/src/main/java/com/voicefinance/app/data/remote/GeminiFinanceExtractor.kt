@@ -163,10 +163,26 @@ class GeminiFinanceExtractor(
                     )
                 )
 
-                val response = apiService.generateStructuredTransaction(
+                val candidateModels = listOf(
+                    "gemini-3.8-flash",
+                    "gemini-flash-latest",
+                    "gemini-2.5-flash"
+                )
+
+                var response = apiService.generateStructuredTransaction(
+                    model = candidateModels.first(),
                     apiKey = apiKey,
                     request = request
                 )
+
+                for (fallbackModel in candidateModels.drop(1)) {
+                    if (response.isSuccessful || response.code() != 404) break
+                    response = apiService.generateStructuredTransaction(
+                        model = fallbackModel,
+                        apiKey = apiKey,
+                        request = request
+                    )
+                }
 
                 if (!response.isSuccessful) {
                     val errorBody = response.errorBody()?.string()?.take(250).orEmpty()
