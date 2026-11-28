@@ -43,7 +43,7 @@ interface TransactionDao {
     fun observeMonthlyExpense(yearMonth: String): Flow<Double>
 
     /**
-     * Balance disponible del mes seleccionado (Ingresos - Gastos).
+     * Balance disponible / ahorrado del mes seleccionado (Ingresos - Gastos).
      */
     @Query(
         """
@@ -58,6 +58,32 @@ interface TransactionDao {
     fun observeMonthlyAvailableBalance(yearMonth: String): Flow<Double>
 
     /**
+     * Dinero total ahorrado acumulado en todo el historial (Todos los Ingresos - Todos los Gastos).
+     */
+    @Query(
+        """
+        SELECT COALESCE(
+            SUM(CASE WHEN type = 'INGRESO' THEN amount ELSE -amount END),
+            0.0
+        )
+        FROM transactions
+        """
+    )
+    fun observeAllTimeSavedMoney(): Flow<Double>
+
+    /**
+     * Total acumulado en la categoría explícita "Ahorro" (o "Inversión").
+     */
+    @Query(
+        """
+        SELECT COALESCE(SUM(amount), 0.0)
+        FROM transactions
+        WHERE category LIKE '%Ahorro%' OR category LIKE '%Inversi%'
+        """
+    )
+    fun observeDedicatedSavingsFund(): Flow<Double>
+
+    /**
      * Lista reactiva de movimientos filtrados por una fecha exacta (YYYY-MM-DD).
      */
     @Query(
@@ -69,6 +95,37 @@ interface TransactionDao {
         """
     )
     fun observeTransactionsByDate(exactDate: String): Flow<List<TransactionEntity>>
+
+    /**
+     * Lista completa de todos los ingresos y gastos del mes seleccionado.
+     */
+    @Query(
+        """
+        SELECT *
+        FROM transactions
+        WHERE date LIKE :yearMonth || '%'
+        ORDER BY date DESC, id DESC
+        """
+    )
+    fun observeMonthlyTransactions(yearMonth: String): Flow<List<TransactionEntity>>
+
+    /**
+     * Resumen agrupado por categoría de cada ingreso y gasto del mes seleccionado.
+     */
+    @Query(
+        """
+        SELECT 
+            type,
+            category,
+            COALESCE(SUM(amount), 0.0) AS totalAmount,
+            COUNT(*) AS count
+        FROM transactions
+        WHERE date LIKE :yearMonth || '%'
+        GROUP BY type, category
+        ORDER BY totalAmount DESC
+        """
+    )
+    fun observeMonthlyCategorySummaries(yearMonth: String): Flow<List<CategorySummary>>
 
     /**
      * Devuelve los días del mes que tienen al menos un movimiento para mostrar

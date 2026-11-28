@@ -3,6 +3,7 @@ package com.voicefinance.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.voicefinance.app.data.local.CategorySummary
 import com.voicefinance.app.data.local.DayActivityMarker
 import com.voicefinance.app.data.local.TransactionDao
 import com.voicefinance.app.data.local.TransactionEntity
@@ -25,8 +26,12 @@ data class FinanceDashboardUiState(
     val monthlyIncome: Double = 0.0,
     val monthlyExpense: Double = 0.0,
     val availableBalance: Double = 0.0,
+    val allTimeSavedMoney: Double = 0.0,
+    val dedicatedSavingsFund: Double = 0.0,
     val activeDayMarkers: Map<String, DayActivityMarker> = emptyMap(),
     val selectedDayTransactions: List<TransactionEntity> = emptyList(),
+    val monthlyTransactions: List<TransactionEntity> = emptyList(),
+    val monthlyCategorySummaries: List<CategorySummary> = emptyList(),
     val serviceStatus: VoiceWakeWordService.ServiceStatus = VoiceWakeWordService.ServiceStatus()
 )
 
@@ -46,25 +51,52 @@ class FinanceViewModel(
         val income: Double,
         val expense: Double,
         val balance: Double,
-        val markers: Map<String, DayActivityMarker>
+        val markers: Map<String, DayActivityMarker>,
+        val monthlyTransactions: List<TransactionEntity>,
+        val categorySummaries: List<CategorySummary>
+    )
+
+    private data class SavingsMetrics(
+        val allTimeSavedMoney: Double,
+        val dedicatedSavingsFund: Double
     )
 
     private val monthlyMetricsFlow = selectedYearMonthFlow.flatMapLatest { ym ->
         val prefix = ym.format(monthPrefixFormatter)
-        combine(
+        val coreTotalsFlow = combine(
             transactionDao.observeMonthlyIncome(prefix),
             transactionDao.observeMonthlyExpense(prefix),
             transactionDao.observeMonthlyAvailableBalance(prefix),
             transactionDao.observeActiveDaysInMonth(prefix)
         ) { income, expense, balance, markersList ->
+            Triple(income, expense, balance) to markersList.associateBy { it.date }
+        }
+
+        combine(
+            coreTotalsFlow,
+            transactionDao.observeMonthlyTransactions(prefix),
+            transactionDao.observeMonthlyCategorySummaries(prefix)
+        ) { (totals, markers), monthlyTx, categories ->
             MonthlyMetrics(
                 yearMonth = ym,
-                income = income,
-                expense = expense,
-                balance = balance,
-                markers = markersList.associateBy { it.date }
+                income = totals.first,
+                expense = totals.second,
+                balance = totals.third,
+                markers = markers,
+                monthlyTransactions = monthlyTx,
+                categorySummaries = categories
             )
         }
+    }
+
+    private val savingsMetricsFlow = combine(
+        transactionDao.observeAllTimeSavedMoney(),
+        transactionDao.observeDedicatedSavingsFund()
+    ) { allTimeSaved, dedicatedFund ->
+        SavingsMetrics(
+            allTimeSavedMoney = allTimeSaved,
+            dedicatedSavingsFund = dedicatedFund
+        )
     }
 
     private val selectedDayTransactionsFlow = selectedDateFlow.flatMapLatest { date ->
@@ -72,25 +104,25 @@ class FinanceViewModel(
         transactionDao.observeTransactionsByDate(isoDate)
     }
 
-    /**
-     * Flujo reactivo único para la UI.
-     * Usa `SharingStarted.WhileSubscribed(5_000)` para detener automáticamente
-     * las suscripciones a SQLite/Room cuando la pantalla se apaga o la app pasa a segundo plano.
-     */
     val uiState: StateFlow<FinanceDashboardUiState> = combine(
         monthlyMetricsFlow,
+        savingsMetricsFlow,
         selectedDateFlow,
         selectedDayTransactionsFlow,
         VoiceWakeWordService.serviceStatus
-    ) { monthly, selectedDate, dayTransactions, serviceStatus ->
+    ) { monthly, savings, selectedDate, dayTransactions, serviceStatus ->
         FinanceDashboardUiState(
             selectedYearMonth = monthly.yearMonth,
             selectedDate = selectedDate,
             monthlyIncome = monthly.income,
             monthlyExpense = monthly.expense,
             availableBalance = monthly.balance,
+            allTimeSavedMoney = savings.allTimeSavedMoney,
+            dedicatedSavingsFund = savings.dedicatedSavingsFund,
             activeDayMarkers = monthly.markers,
             selectedDayTransactions = dayTransactions,
+            monthlyTransactions = monthly.monthlyTransactions,
+            monthlyCategorySummaries = monthly.categorySummaries,
             serviceStatus = serviceStatus
         )
     }.stateIn(

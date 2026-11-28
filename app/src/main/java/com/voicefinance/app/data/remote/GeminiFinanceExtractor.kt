@@ -132,7 +132,7 @@ class GeminiFinanceExtractor(
                     2. Si menciona una fecha relativa ("hoy", "ayer", "anteayer", "el martes pasado", etc.), resuélvela exactamente al formato ISO YYYY-MM-DD usando el contexto temporal anterior.
                     3. Clasifica como "GASTO" compras, pagos, salidas de dinero ("gasté", "pagué", "compré", "me costó").
                     4. Clasifica como "INGRESO" cobros, sueldos, depósitos, entradas de dinero ("recibí", "me pagaron", "cobré", "ingresé", "gané").
-                    5. Asigna una categoría concisa en español (Alimentación, Transporte, Vivienda, Servicios, Salud, Entretenimiento, Educación, Compras, Salario, Negocios, Otros).
+                    5. Asigna una categoría concisa en español (Alimentación, Transporte, Vivienda, Servicios, Salud, Entretenimiento, Educación, Compras, Salario, Negocios, Ahorro, Otros). Si el usuario dice "ahorré" o "guardé para ahorro", usa la categoría "Ahorro".
                     6. Si el audio es solo ruido, silencio o no contiene ningún monto financiero identificable, devuelve isValidTransaction = false y amount = 0.
                 """.trimIndent()
 

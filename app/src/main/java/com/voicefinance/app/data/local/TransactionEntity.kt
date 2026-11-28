@@ -6,9 +6,6 @@ import androidx.room.PrimaryKey
 
 /**
  * Entidad que representa un movimiento financiero registrado por voz o manualmente.
- *
- * Se indexa la columna `date` (formato ISO `YYYY-MM-DD`) para optimizar las consultas
- * tanto por fecha exacta como por prefijo mensual (`YYYY-MM%`).
  */
 @Entity(
     tableName = "transactions",
@@ -33,11 +30,20 @@ data class TransactionEntity(
 }
 
 /**
- * Proyección ligera para pintar indicadores en el calendario mensual sin cargar
- * todos los registros completos de cada día en memoria.
+ * Proyección ligera para pintar indicadores en el calendario mensual.
  */
 data class DayActivityMarker(
     val date: String,
     val hasIncome: Boolean,
     val hasExpense: Boolean
+)
+
+/**
+ * Resumen agrupado por tipo y categoría para el apartado de Resumen de Ingresos y Gastos.
+ */
+data class CategorySummary(
+    val type: String,
+    val category: String,
+    val totalAmount: Double,
+    val count: Int
 )
