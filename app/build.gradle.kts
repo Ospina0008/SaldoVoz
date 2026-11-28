@@ -25,9 +25,13 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
-        val geminiKey = localProps.getProperty("GEMINI_API_KEY")
+        val geminiKey = (localProps.getProperty("GEMINI_API_KEY")
             ?: System.getenv("GEMINI_API_KEY")
-            ?: ""
+            ?: "")
+            .replace("\r", "")
+            .replace("\n", "")
+            .replace("\"", "")
+            .trim()
 
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKey\"")
 
