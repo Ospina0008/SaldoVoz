@@ -28,7 +28,6 @@ jobs:
       - name: Compilar APK (assembleDebug)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          PICOVOICE_ACCESS_KEY: ${{ secrets.PICOVOICE_ACCESS_KEY }}
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Subir APK descargable

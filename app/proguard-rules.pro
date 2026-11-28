@@ -6,6 +6,3 @@
 
 # Gson DTOs for Gemini API
 -keep class com.voicefinance.app.data.remote.** { *; }
-
-# Picovoice Porcupine JNI
--keep class ai.picovoice.porcupine.** { *; }

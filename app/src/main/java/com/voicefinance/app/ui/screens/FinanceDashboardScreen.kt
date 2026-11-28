@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -89,6 +91,7 @@ import java.util.Locale
 fun FinanceDashboardScreen(
     uiState: FinanceDashboardUiState,
     onToggleVoiceService: (Boolean) -> Unit,
+    onRecordVoiceNow: () -> Unit,
     onSelectDate: (LocalDate) -> Unit,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
@@ -137,12 +140,13 @@ fun FinanceDashboardScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Control del Servicio de Escucha en Segundo Plano (Porcupine Wake Word)
+            // 1. Control del Servicio de Voz + Botón Rápido de Grabación
             item {
                 VoiceServiceControlCard(
                     serviceStatus = uiState.serviceStatus,
                     isServiceActive = isServiceActive,
-                    onToggle = onToggleVoiceService
+                    onToggle = onToggleVoiceService,
+                    onRecordNow = onRecordVoiceNow
                 )
             }
 
@@ -215,18 +219,21 @@ fun FinanceDashboardScreen(
 private fun VoiceServiceControlCard(
     serviceStatus: VoiceWakeWordService.ServiceStatus,
     isServiceActive: Boolean,
-    onToggle: (Boolean) -> Unit
+    onToggle: (Boolean) -> Unit,
+    onRecordNow: () -> Unit
 ) {
     val indicatorColor by animateColorAsState(
         targetValue = when (serviceStatus.state) {
             ServiceState.STOPPED -> Color(0xFF94A3B8)
-            ServiceState.LISTENING_WAKE_WORD -> EmeraldIncome
+            ServiceState.READY_STANDBY -> EmeraldIncome
             ServiceState.RECORDING_COMMAND -> CoralExpense
             ServiceState.PROCESSING_GEMINI -> IndigoAccent
             ServiceState.ERROR -> Color(0xFFD97706)
         },
         label = "serviceStatusColor"
     )
+    val isBusy = serviceStatus.state == ServiceState.RECORDING_COMMAND ||
+            serviceStatus.state == ServiceState.PROCESSING_GEMINI
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -234,67 +241,97 @@ private fun VoiceServiceControlCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(indicatorColor.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (isServiceActive) Icons.Default.Mic else Icons.Default.MicOff,
-                        contentDescription = null,
-                        tint = indicatorColor
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(indicatorColor)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (isServiceActive) "Escucha por Voz Activa" else "Escucha en 2º Plano Apagada",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(indicatorColor.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isServiceActive) Icons.Default.Mic else Icons.Default.MicOff,
+                            contentDescription = null,
+                            tint = indicatorColor
                         )
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = serviceStatus.statusMessage,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(indicatorColor)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isServiceActive) "Acceso Rápido en 2º Plano" else "Servicio en 2º Plano Apagado",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = serviceStatus.statusMessage,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Switch(
+                    checked = isServiceActive,
+                    onCheckedChange = onToggle,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = EmeraldIncome
+                    )
+                )
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Switch(
-                checked = isServiceActive,
-                onCheckedChange = onToggle,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = EmeraldIncome
+            Button(
+                onClick = onRecordNow,
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (serviceStatus.state == ServiceState.RECORDING_COMMAND) CoralExpense else IndigoAccent
                 )
-            )
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Mic,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = when (serviceStatus.state) {
+                        ServiceState.RECORDING_COMMAND -> "Grabando... habla ahora"
+                        ServiceState.PROCESSING_GEMINI -> "Procesando con Gemini 2.5 Flash..."
+                        else -> "Dictar Gasto o Ingreso por Voz"
+                    },
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
     }
 }

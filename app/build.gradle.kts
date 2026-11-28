@@ -28,12 +28,8 @@ android {
         val geminiKey = localProps.getProperty("GEMINI_API_KEY")
             ?: System.getenv("GEMINI_API_KEY")
             ?: ""
-        val picovoiceKey = localProps.getProperty("PICOVOICE_ACCESS_KEY")
-            ?: System.getenv("PICOVOICE_ACCESS_KEY")
-            ?: ""
 
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKey\"")
-        buildConfigField("String", "PICOVOICE_ACCESS_KEY", "\"$picovoiceKey\"")
 
         vectorDrawables {
             useSupportLibrary = true
@@ -98,7 +94,4 @@ dependencies {
     implementation(libs.retrofit.converter.gson)
     implementation(libs.okhttp.core)
     implementation(libs.gson)
-
-    // Picovoice Porcupine Offline Wake-Word Engine
-    implementation(libs.picovoice.porcupine)
 }

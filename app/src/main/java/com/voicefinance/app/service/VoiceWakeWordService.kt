@@ -1,7 +1,5 @@
 package com.voicefinance.app.service
 
-import ai.picovoice.porcupine.Porcupine
-import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,10 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.IBinder
@@ -21,7 +16,6 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
-import com.voicefinance.app.AppConfig
 import com.voicefinance.app.MainActivity
 import com.voicefinance.app.R
 import com.voicefinance.app.VoiceFinanceApplication
@@ -35,30 +29,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 
 /**
- * Foreground Service pasivo y ultra-ligero para detección offline de Wake Word con Picovoice Porcupine.
+ * Foreground Service ultra-ligero sin dependencias ni claves de terceros.
  *
- * Ciclo de vida optimizado:
- * 1. Espera de forma pasiva los frames PCM de 16 kHz evaluados en C++ por Porcupine.
- * 2. Al detectar la palabra clave:
- *    - Libera inmediatamente el AudioRecord de Porcupine.
- *    - Emite una vibración + pitido corto de confirmación.
- *    - Graba la voz en AAC (.m4a a 32 kbps) con corte rápido por silencio (VAD 1.2s / máx 7s).
- *    - Envía el archivo a Gemini 2.5 Flash, inserta el resultado en Room y elimina el archivo temporal.
- *    - Reinicia automáticamente la escucha de la palabra clave.
- * 3. Al detener el servicio, libera inmediatamente Porcupine y el micrófono para no interferir
- *    con llamadas ni notas de voz de otras aplicaciones.
+ * - En espera: permanece 100% pasivo (0% CPU, micrófono libre) mostrando una notificación
+ *   persistente con acceso rápido en 1 toque ("Grabar movimiento") incluso con la app minimizada.
+ * - Al activar una grabación (desde la app o desde la notificación):
+ *   1. Emite vibración y pitido corto.
+ *   2. Graba a 16 kHz Mono PCM-16 en AAC (.m4a a 32 kbps) con corte automático VAD (1.2s silencio / máx 7s).
+ *   3. Envía el archivo a Gemini 2.5 Flash, guarda el resultado en Room y elimina el archivo temporal.
  */
 class VoiceWakeWordService : Service() {
 
     enum class ServiceState {
         STOPPED,
-        LISTENING_WAKE_WORD,
+        READY_STANDBY,
         RECORDING_COMMAND,
         PROCESSING_GEMINI,
         ERROR
@@ -66,13 +55,11 @@ class VoiceWakeWordService : Service() {
 
     data class ServiceStatus(
         val state: ServiceState = ServiceState.STOPPED,
-        val statusMessage: String = "Servicio detenido",
-        val activeWakeWordLabel: String = AppConfig.WAKE_WORD_ASSET_FILENAME
+        val statusMessage: String = "Servicio detenido"
     )
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var wakeWordLoopJob: Job? = null
-
+    private var activeRecordingJob: Job? = null
     private val voiceRecorder = OptimizedAacVoiceRecorder()
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -83,30 +70,41 @@ class VoiceWakeWordService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP_SERVICE) {
-            stopWakeWordDetectionAndService()
-            return START_NOT_STICKY
-        }
+        when (intent?.action) {
+            ACTION_STOP_SERVICE -> {
+                stopServiceCleanly()
+                return START_NOT_STICKY
+            }
 
-        startAsMicrophoneForeground()
-        startWakeWordLoopIfNeeded()
-        return START_STICKY
+            ACTION_RECORD_NOW -> {
+                startAsMicrophoneForeground("Escuchando tu movimiento...")
+                triggerVoiceCapture()
+                return START_STICKY
+            }
+
+            else -> {
+                startAsMicrophoneForeground("Listo — toca 'Grabar' para dictar un movimiento")
+                updateStatus(
+                    state = ServiceState.READY_STANDBY,
+                    message = "Listo en 2º plano (toca Grabar en la app o en la notificación)"
+                )
+                return START_STICKY
+            }
+        }
     }
 
     override fun onDestroy() {
-        releaseAllResources()
+        activeRecordingJob?.cancel()
         serviceScope.cancel()
         _serviceStatus.value = ServiceStatus(
             state = ServiceState.STOPPED,
-            statusMessage = "Escucha en segundo plano desactivada"
+            statusMessage = "Servicio en segundo plano apagado"
         )
         super.onDestroy()
     }
 
-    private fun startAsMicrophoneForeground() {
-        val notification = buildPersistentNotification(
-            "Iniciando motor de voz offline..."
-        )
+    private fun startAsMicrophoneForeground(contentText: String) {
+        val notification = buildPersistentNotification(contentText)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID_FOREGROUND,
@@ -118,198 +116,84 @@ class VoiceWakeWordService : Service() {
         }
     }
 
-    private fun startWakeWordLoopIfNeeded() {
-        if (wakeWordLoopJob?.isActive == true) return
+    private fun triggerVoiceCapture() {
+        if (activeRecordingJob?.isActive == true) return
 
-        wakeWordLoopJob = serviceScope.launch {
-            while (isActive) {
-                var porcupine: Porcupine? = null
-                var wakeRecord: AudioRecord? = null
-                var wakeWordDetected = false
-                var activeLabel = AppConfig.WAKE_WORD_ASSET_FILENAME
+        activeRecordingJob = serviceScope.launch {
+            val tempAudioFile = File(cacheDir, "voice_cmd_${System.currentTimeMillis()}.m4a")
+            try {
+                triggerHapticAndBeepFeedback()
+                delay(120L)
 
-                try {
-                    val accessKey = AppConfig.picovoiceAccessKey
-                    require(accessKey.isNotBlank() && !accessKey.startsWith("REEMPLAZAR")) {
-                        "Configura tu PICOVOICE_ACCESS_KEY en local.properties o AppConfig.kt"
-                    }
-
-                    val customKeywordFile = resolveCustomWakeWordAsset()
-                    val builder = Porcupine.Builder()
-                        .setAccessKey(accessKey)
-                        .setSensitivity(AppConfig.WAKE_WORD_SENSITIVITY)
-
-                    if (customKeywordFile != null) {
-                        builder.setKeywordPath(customKeywordFile.absolutePath)
-                        activeLabel = AppConfig.WAKE_WORD_ASSET_FILENAME
-                    } else {
-                        builder.setBuiltInKeyword(Porcupine.BuiltInKeyword.PORCUPINE)
-                        activeLabel = "PORCUPINE (integrada)"
-                    }
-
-                    porcupine = builder.build(applicationContext)
-
-                    // Configuración estricta: 16 kHz, Mono, PCM 16-bit
-                    val sampleRate = porcupine.sampleRate // 16_000 Hz
-                    val frameLength = porcupine.frameLength // 512 samples
-                    val minBuffer = AudioRecord.getMinBufferSize(
-                        sampleRate,
-                        AudioFormat.CHANNEL_IN_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT
-                    ).coerceAtLeast(frameLength * 2 * 4)
-
-                    wakeRecord = createAudioRecord16kMono(sampleRate, minBuffer)
-                    check(wakeRecord.state == AudioRecord.STATE_INITIALIZED) {
-                        "Micrófono ocupado por otra aplicación o sin permisos."
-                    }
-
-                    wakeRecord.startRecording()
-                    updateStatus(
-                        state = ServiceState.LISTENING_WAKE_WORD,
-                        message = "Escuchando palabra clave ($activeLabel)",
-                        wakeWordLabel = activeLabel
-                    )
-
-                    val pcmFrame = ShortArray(frameLength)
-                    while (isActive && !wakeWordDetected) {
-                        val readCount = wakeRecord.read(pcmFrame, 0, frameLength)
-                        if (readCount == frameLength) {
-                            val keywordIndex = porcupine.process(pcmFrame)
-                            if (keywordIndex >= 0) {
-                                wakeWordDetected = true
-                            }
-                        } else if (readCount < 0) {
-                            throw IllegalStateException("Error de lectura en AudioRecord ($readCount)")
-                        }
-                    }
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (e: Throwable) {
-                    val errorMsg = e.message ?: "Error en motor de detección de voz"
-                    updateStatus(
-                        state = ServiceState.ERROR,
-                        message = errorMsg,
-                        wakeWordLabel = activeLabel
-                    )
-                    showTransientFeedbackNotification(
-                        title = "Aviso del servicio de voz",
-                        message = errorMsg
-                    )
-                    // Si falta la AccessKey o es inválida, esperamos antes de reintentar para no consumir CPU
-                    delay(5_000L)
-                } finally {
-                    // Liberamos SIEMPRE el micrófono y Porcupine antes de grabar el comando o al pausar
-                    runCatching {
-                        if (wakeRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                            wakeRecord.stop()
-                        }
-                    }
-                    runCatching { wakeRecord?.release() }
-                    runCatching { porcupine?.delete() }
-                }
-
-                // Si salimos del loop interno por detección de Wake Word, capturamos y procesamos el comando
-                if (wakeWordDetected && isActive) {
-                    handleWakeWordTriggered(activeLabel)
-                }
-            }
-        }
-    }
-
-    /**
-     * Ejecuta el flujo completo tras detectar la palabra clave:
-     * Vibración/pitido -> Grabación AAC 32kbps con VAD -> Gemini 2.5 Flash -> Room DB -> Borrado temporal.
-     */
-    private suspend fun handleWakeWordTriggered(activeLabel: String) {
-        val tempAudioFile = File(cacheDir, "voice_cmd_${System.currentTimeMillis()}.m4a")
-        try {
-            triggerHapticAndBeepFeedback()
-            // Breve pausa de 120 ms para que el pitido no se cuele en la grabación
-            delay(120L)
-
-            updateStatus(
-                state = ServiceState.RECORDING_COMMAND,
-                message = "Grabando movimiento... (corte automático al detectar silencio)",
-                wakeWordLabel = activeLabel
-            )
-
-            val recordingOutcome = voiceRecorder.recordCommandToM4a(tempAudioFile).getOrThrow()
-
-            if (!recordingOutcome.speechDetected) {
-                showTransientFeedbackNotification(
-                    title = "Sin voz detectada",
-                    message = "No se escuchó ningún comando tras la palabra de activación."
+                updateStatus(
+                    state = ServiceState.RECORDING_COMMAND,
+                    message = "Grabando... habla ahora (corte automático al detectar silencio)"
                 )
-                return
-            }
 
-            updateStatus(
-                state = ServiceState.PROCESSING_GEMINI,
-                message = "Analizando audio con Gemini 2.5 Flash...",
-                wakeWordLabel = activeLabel
-            )
+                val recordingOutcome = voiceRecorder.recordCommandToM4a(tempAudioFile).getOrThrow()
 
-            val app = application as VoiceFinanceApplication
-            val extractedEntity = app.geminiExtractor
-                .extractTransactionFromAudio(recordingOutcome.audioFile)
-                .getOrThrow()
+                if (!recordingOutcome.speechDetected) {
+                    showTransientFeedbackNotification(
+                        title = "Sin voz detectada",
+                        message = "No se escuchó ningún movimiento financiero. Intenta de nuevo."
+                    )
+                    updateStatus(
+                        state = ServiceState.READY_STANDBY,
+                        message = "Listo — toca Grabar para dictar otro movimiento"
+                    )
+                    return@launch
+                }
 
-            app.database.transactionDao().insertTransaction(extractedEntity)
+                updateStatus(
+                    state = ServiceState.PROCESSING_GEMINI,
+                    message = "Analizando audio con Gemini 2.5 Flash..."
+                )
 
-            val sign = if (extractedEntity.isIncome) "+" else "-"
-            val formattedAmount = String.format(Locale.US, "$%.2f", extractedEntity.amount)
-            showTransientFeedbackNotification(
-                title = "${extractedEntity.type} registrado ($sign$formattedAmount)",
-                message = "${extractedEntity.category}: ${extractedEntity.description} (${extractedEntity.date})"
-            )
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Throwable) {
-            showTransientFeedbackNotification(
-                title = "No se pudo registrar el movimiento",
-                message = e.message ?: "Error de red o audio ambiguo. Reintentando escucha."
-            )
-        } finally {
-            // Eliminación garantizada del archivo temporal .m4a
-            runCatching {
-                if (tempAudioFile.exists()) {
-                    tempAudioFile.delete()
+                val app = application as VoiceFinanceApplication
+                val extractedEntity = app.geminiExtractor
+                    .extractTransactionFromAudio(recordingOutcome.audioFile)
+                    .getOrThrow()
+
+                app.database.transactionDao().insertTransaction(extractedEntity)
+
+                val sign = if (extractedEntity.isIncome) "+" else "-"
+                val formattedAmount = String.format(Locale.US, "$%.2f", extractedEntity.amount)
+                showTransientFeedbackNotification(
+                    title = "${extractedEntity.type} registrado ($sign$formattedAmount)",
+                    message = "${extractedEntity.category}: ${extractedEntity.description} (${extractedEntity.date})"
+                )
+
+                updateStatus(
+                    state = ServiceState.READY_STANDBY,
+                    message = "Último registro: ${extractedEntity.type} $sign$formattedAmount (${extractedEntity.category})"
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Throwable) {
+                val errMsg = e.message ?: "Error de red o audio ambiguo."
+                showTransientFeedbackNotification(
+                    title = "No se pudo registrar el movimiento",
+                    message = errMsg
+                )
+                updateStatus(
+                    state = ServiceState.ERROR,
+                    message = errMsg
+                )
+                delay(4_000L)
+                updateStatus(
+                    state = ServiceState.READY_STANDBY,
+                    message = "Listo — toca Grabar para intentar de nuevo"
+                )
+            } finally {
+                runCatching {
+                    if (tempAudioFile.exists()) {
+                        tempAudioFile.delete()
+                    }
                 }
             }
         }
     }
 
-    /**
-     * Copia el archivo `.ppn` desde `assets/` al almacenamiento privado si existe y es un binario válido.
-     * Si el usuario aún no ha colocado su archivo `.ppn`, devuelve `null` para usar la keyword integrada.
-     */
-    private fun resolveCustomWakeWordAsset(): File? {
-        return runCatching {
-            assets.open(AppConfig.WAKE_WORD_ASSET_FILENAME).use { input ->
-                val bytes = input.readBytes()
-                // Un modelo .ppn real de Picovoice pesa varios KB; ignoramos placeholders de texto vacíos
-                if (bytes.size < 256) return null
-                val outFile = File(filesDir, AppConfig.WAKE_WORD_ASSET_FILENAME)
-                outFile.writeBytes(bytes)
-                outFile
-            }
-        }.getOrNull()
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun createAudioRecord16kMono(sampleRate: Int, bufferSizeInBytes: Int): AudioRecord {
-        return AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            bufferSizeInBytes
-        )
-    }
-
-    /**
-     * Emite una vibración corta (120 ms) y un pitido discreto al detectar la Wake Word.
-     */
     private fun triggerHapticAndBeepFeedback() {
         runCatching {
             val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -332,27 +216,15 @@ class VoiceWakeWordService : Service() {
         }
     }
 
-    private fun stopWakeWordDetectionAndService() {
-        releaseAllResources()
+    private fun stopServiceCleanly() {
+        activeRecordingJob?.cancel()
+        activeRecordingJob = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    private fun releaseAllResources() {
-        wakeWordLoopJob?.cancel()
-        wakeWordLoopJob = null
-    }
-
-    private fun updateStatus(
-        state: ServiceState,
-        message: String,
-        wakeWordLabel: String
-    ) {
-        _serviceStatus.value = ServiceStatus(
-            state = state,
-            statusMessage = message,
-            activeWakeWordLabel = wakeWordLabel
-        )
+    private fun updateStatus(state: ServiceState, message: String) {
+        _serviceStatus.value = ServiceStatus(state = state, statusMessage = message)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIFICATION_ID_FOREGROUND, buildPersistentNotification(message))
     }
@@ -368,12 +240,22 @@ class VoiceWakeWordService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val recordIntent = Intent(this, VoiceWakeWordService::class.java).apply {
+            action = ACTION_RECORD_NOW
+        }
+        val pendingRecord = PendingIntent.getService(
+            this,
+            1,
+            recordIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
         val stopIntent = Intent(this, VoiceWakeWordService::class.java).apply {
             action = ACTION_STOP_SERVICE
         }
         val pendingStop = PendingIntent.getService(
             this,
-            1,
+            2,
             stopIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
@@ -388,8 +270,13 @@ class VoiceWakeWordService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(pendingOpen)
             .addAction(
+                android.R.drawable.ic_btn_speak_now,
+                "Grabar",
+                pendingRecord
+            )
+            .addAction(
                 android.R.drawable.ic_media_pause,
-                "Apagar escucha",
+                "Apagar",
                 pendingStop
             )
             .build()
@@ -432,8 +319,9 @@ class VoiceWakeWordService : Service() {
     }
 
     companion object {
-        const val ACTION_START_SERVICE = "com.voicefinance.app.action.START_WAKE_WORD"
-        const val ACTION_STOP_SERVICE = "com.voicefinance.app.action.STOP_WAKE_WORD"
+        const val ACTION_START_SERVICE = "com.voicefinance.app.action.START_SERVICE"
+        const val ACTION_RECORD_NOW = "com.voicefinance.app.action.RECORD_NOW"
+        const val ACTION_STOP_SERVICE = "com.voicefinance.app.action.STOP_SERVICE"
 
         private const val CHANNEL_ID_FOREGROUND = "voice_wake_word_foreground"
         private const val CHANNEL_ID_EVENTS = "voice_finance_events"
@@ -446,6 +334,17 @@ class VoiceWakeWordService : Service() {
         fun startService(context: Context) {
             val intent = Intent(context, VoiceWakeWordService::class.java).apply {
                 action = ACTION_START_SERVICE
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun recordNow(context: Context) {
+            val intent = Intent(context, VoiceWakeWordService::class.java).apply {
+                action = ACTION_RECORD_NOW
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

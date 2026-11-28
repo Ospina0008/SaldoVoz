@@ -33,17 +33,25 @@ class MainActivity : ComponentActivity() {
                 val viewModel: FinanceViewModel = viewModel(factory = viewModelFactory)
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+                var pendingRecordAfterPermission = false
+
                 val permissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestMultiplePermissions()
                 ) { permissionsMap ->
                     val audioGranted = permissionsMap[Manifest.permission.RECORD_AUDIO] == true ||
                             hasAudioPermission()
                     if (audioGranted) {
-                        VoiceWakeWordService.startService(this@MainActivity)
+                        if (pendingRecordAfterPermission) {
+                            pendingRecordAfterPermission = false
+                            VoiceWakeWordService.recordNow(this@MainActivity)
+                        } else {
+                            VoiceWakeWordService.startService(this@MainActivity)
+                        }
                     } else {
+                        pendingRecordAfterPermission = false
                         Toast.makeText(
                             this@MainActivity,
-                            "Se requiere permiso de micrófono para activar la escucha por voz.",
+                            "Se requiere permiso de micrófono para grabar movimientos por voz.",
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -57,10 +65,20 @@ class MainActivity : ComponentActivity() {
                             if (missingPermissions.isEmpty()) {
                                 VoiceWakeWordService.startService(this@MainActivity)
                             } else {
+                                pendingRecordAfterPermission = false
                                 permissionLauncher.launch(missingPermissions.toTypedArray())
                             }
                         } else {
                             VoiceWakeWordService.stopService(this@MainActivity)
+                        }
+                    },
+                    onRecordVoiceNow = {
+                        val missingPermissions = getMissingRequiredPermissions()
+                        if (missingPermissions.isEmpty()) {
+                            VoiceWakeWordService.recordNow(this@MainActivity)
+                        } else {
+                            pendingRecordAfterPermission = true
+                            permissionLauncher.launch(missingPermissions.toTypedArray())
                         }
                     },
                     onSelectDate = viewModel::selectDate,

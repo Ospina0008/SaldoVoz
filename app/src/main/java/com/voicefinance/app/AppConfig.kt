@@ -1,29 +1,17 @@
 package com.voicefinance.app
 
 /**
- * Configuración centralizada del MVP.
+ * Configuración centralizada de SaldoVoz.
  *
- * Las claves se inyectan de forma segura desde `local.properties` a través de `BuildConfig`.
- * Para pruebas rápidas también puedes reemplazar las constantes de respaldo (`FALLBACK_*`).
+ * La clave de Gemini se inyecta automáticamente desde `local.properties` o
+ * desde GitHub Actions Secrets (`GEMINI_API_KEY`) a través de `BuildConfig`.
  */
 object AppConfig {
 
     private const val FALLBACK_GEMINI_API_KEY = "REEMPLAZAR_CON_TU_GEMINI_API_KEY"
-    private const val FALLBACK_PICOVOICE_ACCESS_KEY = "REEMPLAZAR_CON_TU_PICOVOICE_ACCESS_KEY"
 
     val geminiApiKey: String
         get() = BuildConfig.GEMINI_API_KEY.ifBlank { FALLBACK_GEMINI_API_KEY }
-
-    val picovoiceAccessKey: String
-        get() = BuildConfig.PICOVOICE_ACCESS_KEY.ifBlank { FALLBACK_PICOVOICE_ACCESS_KEY }
-
-    /**
-     * Nombre del archivo .ppn personalizado dentro de `app/src/main/assets/`.
-     * Si el archivo no existe en assets, el servicio hace fallback automático
-     * a la palabra clave integrada `PORCUPINE` para facilitar pruebas inmediatas.
-     */
-    const val WAKE_WORD_ASSET_FILENAME = "wake_word.ppn"
-    const val WAKE_WORD_SENSITIVITY = 0.65f
 
     // Reglas estrictas de optimización de audio y VAD
     const val AUDIO_SAMPLE_RATE = 16_000
