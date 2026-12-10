@@ -22,23 +22,31 @@ import java.time.format.DateTimeFormatter
 data class FinanceDashboardUiState(
     val selectedYearMonth: YearMonth = YearMonth.now(),
     val selectedDate: LocalDate = LocalDate.now(),
+    // Totales acumulados de TODO el historial (Valor Total real)
+    val allTimeIncome: Double = 0.0,
+    val allTimeExpense: Double = 0.0,
+    val allTimeBalanceSaved: Double = 0.0,
+    val independentSavingsTotal: Double = 0.0,
+    // Métricas específicas del mes seleccionado en el calendario/resumen
     val monthlyIncome: Double = 0.0,
     val monthlyExpense: Double = 0.0,
     val availableBalance: Double = 0.0,
     val monthlyIndependentSavings: Double = 0.0,
-    /** Excedente histórico acumulado de Ingresos - Gastos (el cálculo que ya estaba). */
-    val allTimeBalanceSaved: Double = 0.0,
-    /** Dinero previamente ahorrado / agregado aparte sin descontar de los ingresos. */
-    val independentSavingsTotal: Double = 0.0,
     val activeDayMarkers: Map<String, DayActivityMarker> = emptyMap(),
     val selectedDayTransactions: List<TransactionEntity> = emptyList(),
     val monthlyTransactions: List<TransactionEntity> = emptyList(),
     val monthlyCategorySummaries: List<CategorySummary> = emptyList(),
     val allIndependentSavingsList: List<TransactionEntity> = emptyList()
 ) {
-    /** Gran total ahorrado: Ahorro previo independiente + Ahorro acumulado por balance. */
-    val grandTotalSaved: Double
+    /**
+     * Valor Total real que tiene el usuario (todos los ingresos - todos los gastos + todo el ahorro previo).
+     */
+    val grandTotalMoney: Double
         get() = independentSavingsTotal + allTimeBalanceSaved
+
+    /** Alias semántico para el apartado de ahorros. */
+    val grandTotalSaved: Double
+        get() = grandTotalMoney
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -63,7 +71,9 @@ class FinanceViewModel(
         val categorySummaries: List<CategorySummary>
     )
 
-    private data class SavingsMetrics(
+    private data class AllTimeMetrics(
+        val totalIncome: Double,
+        val totalExpense: Double,
         val allTimeBalanceSaved: Double,
         val independentSavingsTotal: Double,
         val independentSavingsList: List<TransactionEntity>
@@ -100,12 +110,16 @@ class FinanceViewModel(
         }
     }
 
-    private val savingsMetricsFlow = combine(
+    private val allTimeMetricsFlow = combine(
+        transactionDao.observeAllTimeIncome(),
+        transactionDao.observeAllTimeExpense(),
         transactionDao.observeAllTimeBalanceSaved(),
         transactionDao.observeIndependentSavingsTotal(),
         transactionDao.observeAllIndependentSavings()
-    ) { allTimeBalance, indepTotal, indepList ->
-        SavingsMetrics(
+    ) { totalIncome, totalExpense, allTimeBalance, indepTotal, indepList ->
+        AllTimeMetrics(
+            totalIncome = totalIncome,
+            totalExpense = totalExpense,
             allTimeBalanceSaved = allTimeBalance,
             independentSavingsTotal = indepTotal,
             independentSavingsList = indepList
@@ -119,24 +133,26 @@ class FinanceViewModel(
 
     val uiState: StateFlow<FinanceDashboardUiState> = combine(
         monthlyMetricsFlow,
-        savingsMetricsFlow,
+        allTimeMetricsFlow,
         selectedDateFlow,
         selectedDayTransactionsFlow
-    ) { monthly, savings, selectedDate, dayTransactions ->
+    ) { monthly, allTime, selectedDate, dayTransactions ->
         FinanceDashboardUiState(
             selectedYearMonth = monthly.yearMonth,
             selectedDate = selectedDate,
+            allTimeIncome = allTime.totalIncome,
+            allTimeExpense = allTime.totalExpense,
+            allTimeBalanceSaved = allTime.allTimeBalanceSaved,
+            independentSavingsTotal = allTime.independentSavingsTotal,
             monthlyIncome = monthly.income,
             monthlyExpense = monthly.expense,
             availableBalance = monthly.balance,
             monthlyIndependentSavings = monthly.monthlyIndependentSavings,
-            allTimeBalanceSaved = savings.allTimeBalanceSaved,
-            independentSavingsTotal = savings.independentSavingsTotal,
             activeDayMarkers = monthly.markers,
             selectedDayTransactions = dayTransactions,
             monthlyTransactions = monthly.monthlyTransactions,
             monthlyCategorySummaries = monthly.categorySummaries,
-            allIndependentSavingsList = savings.independentSavingsList
+            allIndependentSavingsList = allTime.independentSavingsList
         )
     }.stateIn(
         scope = viewModelScope,

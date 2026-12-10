@@ -253,14 +253,15 @@ fun FinanceDashboardScreen(
         ) {
             when (activeTab) {
                 BottomTab.HOME -> {
-                    // 1. Tarjeta Hero del Balance del Mes
+                    // 1. Tarjeta Hero del Valor Total Acumulado
                     item {
-                        HeroMonthlyBalanceCard(
-                            yearMonth = uiState.selectedYearMonth,
-                            totalIncome = uiState.monthlyIncome,
-                            totalExpense = uiState.monthlyExpense,
-                            availableBalance = uiState.availableBalance,
-                            grandTotalSaved = uiState.grandTotalSaved,
+                        HeroTotalBalanceCard(
+                            grandTotalMoney = uiState.grandTotalMoney,
+                            allTimeIncome = uiState.allTimeIncome,
+                            allTimeExpense = uiState.allTimeExpense,
+                            independentSavingsTotal = uiState.independentSavingsTotal,
+                            selectedYearMonth = uiState.selectedYearMonth,
+                            monthlyBalance = uiState.availableBalance,
                             onSavingsBannerClick = { selectedTabIndex = BottomTab.SAVINGS.ordinal }
                         )
                     }
@@ -426,15 +427,15 @@ fun FinanceDashboardScreen(
                 }
 
                 BottomTab.SAVINGS -> {
-                    // 1. Hero de Dinero Total Ahorrado + Desglose (Ahorro Previo vs Ahorro por Ingresos)
+                    // 1. Hero de Dinero Total Ahorrado + Desglose (Ahorro Previo vs Balance Total de Ingresos)
                     item {
                         SavingsOverviewSection(
                             yearMonth = uiState.selectedYearMonth,
                             grandTotalSaved = uiState.grandTotalSaved,
                             independentSavingsTotal = uiState.independentSavingsTotal,
                             allTimeBalanceSaved = uiState.allTimeBalanceSaved,
+                            allTimeIncome = uiState.allTimeIncome,
                             monthlyBalanceSaved = uiState.availableBalance,
-                            monthlyIncome = uiState.monthlyIncome,
                             onAddIndependentSaving = { openAddModal(TransactionEntity.TYPE_SAVING) }
                         )
                     }
@@ -604,20 +605,23 @@ private fun CompactMonthPill(
 }
 
 @Composable
-private fun HeroMonthlyBalanceCard(
-    yearMonth: YearMonth,
-    totalIncome: Double,
-    totalExpense: Double,
-    availableBalance: Double,
-    grandTotalSaved: Double,
+private fun HeroTotalBalanceCard(
+    grandTotalMoney: Double,
+    allTimeIncome: Double,
+    allTimeExpense: Double,
+    independentSavingsTotal: Double,
+    selectedYearMonth: YearMonth,
+    monthlyBalance: Double,
     onSavingsBannerClick: () -> Unit
 ) {
     val spanishLocale = Locale("es", "ES")
-    val monthTitle = yearMonth.month.getDisplayName(TextStyle.FULL, spanishLocale)
+    val shortMonth = selectedYearMonth.month.getDisplayName(TextStyle.SHORT, spanishLocale)
+        .replace(".", "")
         .replaceFirstChar { it.titlecase(spanishLocale) }
 
-    val remainingRatio = if (totalIncome > 0.0) {
-        ((totalIncome - totalExpense) / totalIncome).toFloat().coerceIn(0f, 1f)
+    val totalInflow = allTimeIncome + independentSavingsTotal
+    val retainedRatio = if (totalInflow > 0.0) {
+        (grandTotalMoney / totalInflow).toFloat().coerceIn(0f, 1f)
     } else {
         0f
     }
@@ -644,10 +648,10 @@ private fun HeroMonthlyBalanceCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Disponible en $monthTitle",
-                    color = Color.White.copy(alpha = 0.80f),
+                    text = "Valor Total Disponible",
+                    color = Color.White.copy(alpha = 0.85f),
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -657,13 +661,9 @@ private fun HeroMonthlyBalanceCard(
                     shape = RoundedCornerShape(20.dp),
                     color = Color.White.copy(alpha = 0.14f)
                 ) {
-                    val badgeText = if (totalIncome > 0) {
-                        "${(remainingRatio * 100).toInt()}% libre"
-                    } else {
-                        "Sin ingresos"
-                    }
+                    val monthSign = if (monthlyBalance >= 0) "+" else ""
                     Text(
-                        text = badgeText,
+                        text = "$shortMonth: $monthSign${formatCurrency(monthlyBalance)}",
                         color = Color(0xFFA7F3D0),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -676,27 +676,27 @@ private fun HeroMonthlyBalanceCard(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = formatCurrency(availableBalance),
-                color = if (availableBalance >= 0) Color.White else Color(0xFFFECDD3),
-                fontSize = 34.sp,
+                text = formatCurrency(grandTotalMoney),
+                color = if (grandTotalMoney >= 0) Color.White else Color(0xFFFECDD3),
+                fontSize = 35.sp,
                 fontWeight = FontWeight.ExtraBold
             )
 
             Spacer(modifier = Modifier.height(12.dp))
 
             LinearProgressIndicator(
-                progress = { remainingRatio },
+                progress = { retainedRatio },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(RoundedCornerShape(4.dp)),
-                color = if (availableBalance >= 0) Color(0xFF34D399) else Color(0xFFFB7185),
+                color = if (grandTotalMoney >= 0) Color(0xFF34D399) else Color(0xFFFB7185),
                 trackColor = Color.White.copy(alpha = 0.18f)
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Fila interna compacta: Ingresos del Mes vs Gastos del Mes
+            // Fila interna compacta: Ingresos Totales vs Gastos Totales (todo el historial)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -718,7 +718,7 @@ private fun HeroMonthlyBalanceCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.ArrowDownward,
-                            contentDescription = "Ingresos",
+                            contentDescription = "Ingresos totales",
                             tint = Color(0xFF6EE7B7),
                             modifier = Modifier.size(16.dp)
                         )
@@ -726,12 +726,12 @@ private fun HeroMonthlyBalanceCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Ingresos",
+                            text = "Ingresos totales",
                             color = Color.White.copy(alpha = 0.72f),
                             fontSize = 11.sp
                         )
                         Text(
-                            text = formatCurrency(totalIncome),
+                            text = formatCurrency(allTimeIncome),
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
@@ -763,7 +763,7 @@ private fun HeroMonthlyBalanceCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.ArrowUpward,
-                            contentDescription = "Gastos",
+                            contentDescription = "Gastos totales",
                             tint = Color(0xFFFDA4AF),
                             modifier = Modifier.size(16.dp)
                         )
@@ -771,12 +771,12 @@ private fun HeroMonthlyBalanceCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Gastos",
+                            text = "Gastos totales",
                             color = Color.White.copy(alpha = 0.72f),
                             fontSize = 11.sp
                         )
                         Text(
-                            text = formatCurrency(totalExpense),
+                            text = formatCurrency(allTimeExpense),
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
@@ -789,7 +789,7 @@ private fun HeroMonthlyBalanceCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Banda rápida interactiva hacia el apartado de Ahorros
+            // Banda rápida interactiva mostrando el ahorro previo incluido en el Valor Total
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -809,7 +809,7 @@ private fun HeroMonthlyBalanceCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Total ahorrado",
+                        text = "Ahorro previo incluido",
                         color = Color(0xFFFEF3C7),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -817,7 +817,7 @@ private fun HeroMonthlyBalanceCard(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = formatCurrency(grandTotalSaved),
+                        text = formatCurrency(independentSavingsTotal),
                         color = Color(0xFFFDE68A),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
@@ -1221,22 +1221,23 @@ private fun SavingsOverviewSection(
     grandTotalSaved: Double,
     independentSavingsTotal: Double,
     allTimeBalanceSaved: Double,
+    allTimeIncome: Double,
     monthlyBalanceSaved: Double,
-    monthlyIncome: Double,
     onAddIndependentSaving: () -> Unit
 ) {
     val spanishLocale = Locale("es", "ES")
-    val monthName = yearMonth.month.getDisplayName(TextStyle.FULL, spanishLocale)
+    val shortMonth = yearMonth.month.getDisplayName(TextStyle.SHORT, spanishLocale)
+        .replace(".", "")
         .replaceFirstChar { it.titlecase(spanishLocale) }
 
-    val savingsRatePct = if (monthlyIncome > 0.0) {
-        ((monthlyBalanceSaved / monthlyIncome) * 100).toInt().coerceIn(0, 100)
+    val savingsRatePct = if (allTimeIncome > 0.0) {
+        ((allTimeBalanceSaved / allTimeIncome) * 100).toInt().coerceIn(0, 100)
     } else {
         0
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Tarjeta Hero de Dinero Total Ahorrado (Gran Total)
+        // Tarjeta Hero de Dinero Total Ahorrado (Gran Total Histórico)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(22.dp),
@@ -1259,7 +1260,7 @@ private fun SavingsOverviewSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Dinero Total Ahorrado",
+                        text = "Valor Total Ahorrado",
                         color = Color.White.copy(alpha = 0.88f),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
@@ -1296,7 +1297,7 @@ private fun SavingsOverviewSection(
                     color = Color.White.copy(alpha = 0.14f)
                 ) {
                     Text(
-                        text = "Ahorro previo (${formatCurrency(independentSavingsTotal)}) + Balance histórico (${formatCurrency(allTimeBalanceSaved)})",
+                        text = "Ahorro previo (${formatCurrency(independentSavingsTotal)}) + Saldo ingresos (${formatCurrency(allTimeBalanceSaved)})",
                         color = Color.White.copy(alpha = 0.94f),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
@@ -1306,7 +1307,7 @@ private fun SavingsOverviewSection(
             }
         }
 
-        // Dos tarjetas lado a lado: Ahorro Previo (nuevo) + Ahorro de tus Ingresos (el que ya estaba)
+        // Dos tarjetas lado a lado: Ahorro Previo (nuevo) + Saldo Total de Ingresos (el que ya estaba)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1350,25 +1351,27 @@ private fun SavingsOverviewSection(
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(
-                        text = "Ahorro en $monthName",
+                        text = "Saldo Ingresos (Total)",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = EmeraldIncome
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = formatCurrency(monthlyBalanceSaved),
+                        text = formatCurrency(allTimeBalanceSaved),
                         fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (monthlyBalanceSaved >= 0) TextPrimary else CoralExpense,
+                        color = if (allTimeBalanceSaved >= 0) TextPrimary else CoralExpense,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = if (monthlyIncome > 0) "$savingsRatePct% de tus ingresos" else "Ingresos − Gastos",
+                        text = if (allTimeIncome > 0) "$savingsRatePct% ahorrado · $shortMonth: ${formatCurrency(monthlyBalanceSaved)}" else "Ingresos − Gastos",
                         fontSize = 11.sp,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

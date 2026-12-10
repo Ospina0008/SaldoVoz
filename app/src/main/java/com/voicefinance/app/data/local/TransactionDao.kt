@@ -63,7 +63,31 @@ interface TransactionDao {
     fun observeMonthlyAvailableBalance(yearMonth: String): Flow<Double>
 
     /**
-     * Ahorro por balance histórico (el que ya estaba: Todos los Ingresos - Todos los Gastos).
+     * Total histórico de todos los ingresos registrados (sin filtro de mes).
+     */
+    @Query(
+        """
+        SELECT COALESCE(SUM(amount), 0.0)
+        FROM transactions
+        WHERE type = 'INGRESO'
+        """
+    )
+    fun observeAllTimeIncome(): Flow<Double>
+
+    /**
+     * Total histórico de todos los gastos registrados (sin filtro de mes).
+     */
+    @Query(
+        """
+        SELECT COALESCE(SUM(amount), 0.0)
+        FROM transactions
+        WHERE type = 'GASTO'
+        """
+    )
+    fun observeAllTimeExpense(): Flow<Double>
+
+    /**
+     * Ahorro por balance histórico (Todos los Ingresos - Todos los Gastos).
      */
     @Query(
         """
