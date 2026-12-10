@@ -1,8 +1,2 @@
-# Retrofit & OkHttp
--dontwarn okhttp3.**
--dontwarn okio.**
+# ProGuard rules for SaldoVoz (Room + Compose)
 -keepattributes Signature, InnerClasses, EnclosingMethod
--keepattributes RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations
-
-# Gson DTOs for Gemini API
--keep class com.voicefinance.app.data.remote.** { *; }

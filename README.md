@@ -1,17 +1,15 @@
-# SaldoVoz — App Financiera Personal por Voz (Android + Gemini 2.5 Flash + Room)
+# SaldoVoz — App de Finanzas Personales y Ahorros (Android Nativo)
 
-Aplicación financiera personal nativa para Android en **Kotlin + Jetpack Compose**, diseñada con arquitectura **MVVM**, **Room Database**, grabación optimizada a **16 kHz Mono PCM-16**, corte automático por silencio (**VAD RMS 1.2s / máx 7s**), compresión **AAC (`.m4a` a 32 kbps)** al vuelo y extracción estructurada en una sola llamada con **Gemini 2.5 Flash**.
+Aplicación nativa para Android 100% offline construida con **Kotlin**, **Jetpack Compose**, **MVVM** y **Room Database**. No requiere cuentas, internet ni claves de API.
 
-No requiere cuentas ni claves de terceros adicionales: **solo necesita tu `GEMINI_API_KEY`**.
+## Características Principales
+- **Inicio y Calendario Interactivo:** Balance disponible del mes, ingresos vs gastos, acceso rápido en 1 toque (*Gasto*, *Ingreso*, *+ Ahorro*) y calendario mensual con indicadores visuales por día.
+- **Resumen Mensual:** Flujo visual *Ingresos vs Gastos*, desglose por categorías con íconos y porcentajes, y lista filtrable de todos los movimientos.
+- **Ahorros (Previos y por Balance):**
+  - **Ahorro Previo / Independiente:** Permite registrar dinero que ya tenías ahorrado **sin descontar ni alterar tus ingresos del mes**.
+  - **Ahorro de tus Ingresos:** Mantiene el cálculo automático de lo que ahorras cada mes (*Ingresos − Gastos*) y el acumulado histórico.
+  - **Dinero Total Ahorrado:** Suma ambos para mostrar tu ahorro total real.
+- **Logo propio:** Ícono adaptativo vectorial de billetera, moneda dorada y gráfica de crecimiento financiero.
 
----
-
-## Cómo compilar y descargar el `.apk` desde GitHub Actions
-
-1. En tu repositorio de GitHub ve a **Settings → Secrets and variables → Actions → New repository secret**.
-2. Agrega el secreto:
-   - **Name:** `GEMINI_API_KEY`
-   - **Secret:** Tu clave de [Google AI Studio](https://aistudio.google.com/app/api-keys)
-3. Ve a la pestaña **Actions → Build Android APK** (se ejecuta automáticamente al hacer `push`, o puedes darle clic a **Run workflow**).
-4. Cuando termine con el check verde (`✓`), entra a la ejecución, baja a **Artifacts** y descarga **`SaldoVoz-debug-apk`**.
-5. Descomprime el archivo en tu celular Android y toca `app-debug.apk` para instalar.
+## Compilación automática del APK
+Cada `push` a `main` compila automáticamente **`SaldoVoz-debug-apk`** en **GitHub Actions → Build Android APK** sin configuración adicional.

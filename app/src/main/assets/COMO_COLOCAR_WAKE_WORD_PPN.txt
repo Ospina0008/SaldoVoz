@@ -1,8 +1,0 @@
-Coloca en esta misma carpeta (`app/src/main/assets/`) tu archivo de palabra de activación entrenado en Picovoice Console con el nombre exacto:
-
-wake_word.ppn
-
-Ruta completa esperada:
-app/src/main/assets/wake_word.ppn
-
-Nota: Si aún no has colocado `wake_word.ppn` en esta carpeta, el servicio `VoiceWakeWordService` usará automáticamente la palabra integrada "PORCUPINE" como respaldo para que puedas probar el flujo completo de inmediato.

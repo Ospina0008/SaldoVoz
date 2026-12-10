@@ -7,7 +7,6 @@ import com.voicefinance.app.data.local.CategorySummary
 import com.voicefinance.app.data.local.DayActivityMarker
 import com.voicefinance.app.data.local.TransactionDao
 import com.voicefinance.app.data.local.TransactionEntity
-import com.voicefinance.app.service.VoiceWakeWordService
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,14 +25,21 @@ data class FinanceDashboardUiState(
     val monthlyIncome: Double = 0.0,
     val monthlyExpense: Double = 0.0,
     val availableBalance: Double = 0.0,
-    val allTimeSavedMoney: Double = 0.0,
-    val dedicatedSavingsFund: Double = 0.0,
+    val monthlyIndependentSavings: Double = 0.0,
+    /** Excedente histórico acumulado de Ingresos - Gastos (el cálculo que ya estaba). */
+    val allTimeBalanceSaved: Double = 0.0,
+    /** Dinero previamente ahorrado / agregado aparte sin descontar de los ingresos. */
+    val independentSavingsTotal: Double = 0.0,
     val activeDayMarkers: Map<String, DayActivityMarker> = emptyMap(),
     val selectedDayTransactions: List<TransactionEntity> = emptyList(),
     val monthlyTransactions: List<TransactionEntity> = emptyList(),
     val monthlyCategorySummaries: List<CategorySummary> = emptyList(),
-    val serviceStatus: VoiceWakeWordService.ServiceStatus = VoiceWakeWordService.ServiceStatus()
-)
+    val allIndependentSavingsList: List<TransactionEntity> = emptyList()
+) {
+    /** Gran total ahorrado: Ahorro previo independiente + Ahorro acumulado por balance. */
+    val grandTotalSaved: Double
+        get() = independentSavingsTotal + allTimeBalanceSaved
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FinanceViewModel(
@@ -51,38 +57,43 @@ class FinanceViewModel(
         val income: Double,
         val expense: Double,
         val balance: Double,
+        val monthlyIndependentSavings: Double,
         val markers: Map<String, DayActivityMarker>,
         val monthlyTransactions: List<TransactionEntity>,
         val categorySummaries: List<CategorySummary>
     )
 
     private data class SavingsMetrics(
-        val allTimeSavedMoney: Double,
-        val dedicatedSavingsFund: Double
+        val allTimeBalanceSaved: Double,
+        val independentSavingsTotal: Double,
+        val independentSavingsList: List<TransactionEntity>
     )
 
     private val monthlyMetricsFlow = selectedYearMonthFlow.flatMapLatest { ym ->
         val prefix = ym.format(monthPrefixFormatter)
-        val coreTotalsFlow = combine(
+
+        val totalsFlow = combine(
             transactionDao.observeMonthlyIncome(prefix),
             transactionDao.observeMonthlyExpense(prefix),
             transactionDao.observeMonthlyAvailableBalance(prefix),
-            transactionDao.observeActiveDaysInMonth(prefix)
-        ) { income, expense, balance, markersList ->
-            Triple(income, expense, balance) to markersList.associateBy { it.date }
+            transactionDao.observeMonthlyIndependentSavings(prefix)
+        ) { income, expense, balance, monthlyIndepSavings ->
+            listOf(income, expense, balance, monthlyIndepSavings)
         }
 
         combine(
-            coreTotalsFlow,
+            totalsFlow,
+            transactionDao.observeActiveDaysInMonth(prefix),
             transactionDao.observeMonthlyTransactions(prefix),
             transactionDao.observeMonthlyCategorySummaries(prefix)
-        ) { (totals, markers), monthlyTx, categories ->
+        ) { totals, markersList, monthlyTx, categories ->
             MonthlyMetrics(
                 yearMonth = ym,
-                income = totals.first,
-                expense = totals.second,
-                balance = totals.third,
-                markers = markers,
+                income = totals[0],
+                expense = totals[1],
+                balance = totals[2],
+                monthlyIndependentSavings = totals[3],
+                markers = markersList.associateBy { it.date },
                 monthlyTransactions = monthlyTx,
                 categorySummaries = categories
             )
@@ -90,12 +101,14 @@ class FinanceViewModel(
     }
 
     private val savingsMetricsFlow = combine(
-        transactionDao.observeAllTimeSavedMoney(),
-        transactionDao.observeDedicatedSavingsFund()
-    ) { allTimeSaved, dedicatedFund ->
+        transactionDao.observeAllTimeBalanceSaved(),
+        transactionDao.observeIndependentSavingsTotal(),
+        transactionDao.observeAllIndependentSavings()
+    ) { allTimeBalance, indepTotal, indepList ->
         SavingsMetrics(
-            allTimeSavedMoney = allTimeSaved,
-            dedicatedSavingsFund = dedicatedFund
+            allTimeBalanceSaved = allTimeBalance,
+            independentSavingsTotal = indepTotal,
+            independentSavingsList = indepList
         )
     }
 
@@ -108,22 +121,22 @@ class FinanceViewModel(
         monthlyMetricsFlow,
         savingsMetricsFlow,
         selectedDateFlow,
-        selectedDayTransactionsFlow,
-        VoiceWakeWordService.serviceStatus
-    ) { monthly, savings, selectedDate, dayTransactions, serviceStatus ->
+        selectedDayTransactionsFlow
+    ) { monthly, savings, selectedDate, dayTransactions ->
         FinanceDashboardUiState(
             selectedYearMonth = monthly.yearMonth,
             selectedDate = selectedDate,
             monthlyIncome = monthly.income,
             monthlyExpense = monthly.expense,
             availableBalance = monthly.balance,
-            allTimeSavedMoney = savings.allTimeSavedMoney,
-            dedicatedSavingsFund = savings.dedicatedSavingsFund,
+            monthlyIndependentSavings = monthly.monthlyIndependentSavings,
+            allTimeBalanceSaved = savings.allTimeBalanceSaved,
+            independentSavingsTotal = savings.independentSavingsTotal,
             activeDayMarkers = monthly.markers,
             selectedDayTransactions = dayTransactions,
             monthlyTransactions = monthly.monthlyTransactions,
             monthlyCategorySummaries = monthly.categorySummaries,
-            serviceStatus = serviceStatus
+            allIndependentSavingsList = savings.independentSavingsList
         )
     }.stateIn(
         scope = viewModelScope,
@@ -162,7 +175,7 @@ class FinanceViewModel(
         }
     }
 
-    fun addManualTransaction(
+    fun addTransaction(
         type: String,
         amount: Double,
         category: String,
@@ -170,13 +183,23 @@ class FinanceViewModel(
         date: LocalDate
     ) {
         if (amount <= 0.0) return
+        val defaultCategory = when (type) {
+            TransactionEntity.TYPE_SAVING -> "Ahorro previo"
+            TransactionEntity.TYPE_INCOME -> "Salario"
+            else -> "General"
+        }
+        val defaultDesc = when (type) {
+            TransactionEntity.TYPE_SAVING -> "Ahorro guardado"
+            TransactionEntity.TYPE_INCOME -> "Ingreso registrado"
+            else -> "Gasto registrado"
+        }
         viewModelScope.launch {
             transactionDao.insertTransaction(
                 TransactionEntity(
                     type = type,
                     amount = amount,
-                    category = category.trim().ifBlank { "General" },
-                    description = description.trim().ifBlank { "Registro manual" },
+                    category = category.trim().ifBlank { defaultCategory },
+                    description = description.trim().ifBlank { defaultDesc },
                     date = date.format(isoDateFormatter)
                 )
             )

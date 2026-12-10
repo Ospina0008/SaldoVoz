@@ -17,7 +17,7 @@ interface TransactionDao {
     suspend fun deleteTransaction(transaction: TransactionEntity)
 
     /**
-     * Total de ingresos del mes seleccionado (ej. yearMonth = "2026-11").
+     * Total de ingresos del mes seleccionado (NO incluye ahorros previos).
      */
     @Query(
         """
@@ -30,7 +30,7 @@ interface TransactionDao {
     fun observeMonthlyIncome(yearMonth: String): Flow<Double>
 
     /**
-     * Total de gastos del mes seleccionado (ej. yearMonth = "2026-11").
+     * Total de gastos del mes seleccionado.
      */
     @Query(
         """
@@ -43,12 +43,17 @@ interface TransactionDao {
     fun observeMonthlyExpense(yearMonth: String): Flow<Double>
 
     /**
-     * Balance disponible / ahorrado del mes seleccionado (Ingresos - Gastos).
+     * Balance disponible del mes seleccionado (Ingresos del mes - Gastos del mes).
+     * Los movimientos de tipo 'AHORRO' no quitan ni alteran este balance.
      */
     @Query(
         """
         SELECT COALESCE(
-            SUM(CASE WHEN type = 'INGRESO' THEN amount ELSE -amount END),
+            SUM(CASE
+                WHEN type = 'INGRESO' THEN amount
+                WHEN type = 'GASTO' THEN -amount
+                ELSE 0.0
+            END),
             0.0
         )
         FROM transactions
@@ -58,30 +63,60 @@ interface TransactionDao {
     fun observeMonthlyAvailableBalance(yearMonth: String): Flow<Double>
 
     /**
-     * Dinero total ahorrado acumulado en todo el historial (Todos los Ingresos - Todos los Gastos).
+     * Ahorro por balance histórico (el que ya estaba: Todos los Ingresos - Todos los Gastos).
      */
     @Query(
         """
         SELECT COALESCE(
-            SUM(CASE WHEN type = 'INGRESO' THEN amount ELSE -amount END),
+            SUM(CASE
+                WHEN type = 'INGRESO' THEN amount
+                WHEN type = 'GASTO' THEN -amount
+                ELSE 0.0
+            END),
             0.0
         )
         FROM transactions
         """
     )
-    fun observeAllTimeSavedMoney(): Flow<Double>
+    fun observeAllTimeBalanceSaved(): Flow<Double>
 
     /**
-     * Total acumulado en la categoría explícita "Ahorro" (o "Inversión").
+     * Dinero ahorrado previo / independiente (tipo 'AHORRO') que NO quita dinero del Ingreso.
      */
     @Query(
         """
         SELECT COALESCE(SUM(amount), 0.0)
         FROM transactions
-        WHERE category LIKE '%Ahorro%' OR category LIKE '%Inversi%'
+        WHERE type = 'AHORRO'
         """
     )
-    fun observeDedicatedSavingsFund(): Flow<Double>
+    fun observeIndependentSavingsTotal(): Flow<Double>
+
+    /**
+     * Total de aportes independientes de ahorro registrados en el mes seleccionado.
+     */
+    @Query(
+        """
+        SELECT COALESCE(SUM(amount), 0.0)
+        FROM transactions
+        WHERE type = 'AHORRO'
+          AND date LIKE :yearMonth || '%'
+        """
+    )
+    fun observeMonthlyIndependentSavings(yearMonth: String): Flow<Double>
+
+    /**
+     * Historial completo de todos los ahorros previos/independientes agregados.
+     */
+    @Query(
+        """
+        SELECT *
+        FROM transactions
+        WHERE type = 'AHORRO'
+        ORDER BY date DESC, id DESC
+        """
+    )
+    fun observeAllIndependentSavings(): Flow<List<TransactionEntity>>
 
     /**
      * Lista reactiva de movimientos filtrados por una fecha exacta (YYYY-MM-DD).
@@ -97,7 +132,7 @@ interface TransactionDao {
     fun observeTransactionsByDate(exactDate: String): Flow<List<TransactionEntity>>
 
     /**
-     * Lista completa de todos los ingresos y gastos del mes seleccionado.
+     * Lista completa de todos los movimientos del mes seleccionado.
      */
     @Query(
         """
@@ -110,7 +145,7 @@ interface TransactionDao {
     fun observeMonthlyTransactions(yearMonth: String): Flow<List<TransactionEntity>>
 
     /**
-     * Resumen agrupado por categoría de cada ingreso y gasto del mes seleccionado.
+     * Resumen agrupado por tipo y categoría del mes seleccionado.
      */
     @Query(
         """
@@ -128,15 +163,15 @@ interface TransactionDao {
     fun observeMonthlyCategorySummaries(yearMonth: String): Flow<List<CategorySummary>>
 
     /**
-     * Devuelve los días del mes que tienen al menos un movimiento para mostrar
-     * indicadores visuales en el calendario interactivo.
+     * Indicadores por día para el calendario interactivo (Ingreso, Gasto, Ahorro).
      */
     @Query(
         """
         SELECT 
             date,
             MAX(CASE WHEN type = 'INGRESO' THEN 1 ELSE 0 END) AS hasIncome,
-            MAX(CASE WHEN type = 'GASTO' THEN 1 ELSE 0 END) AS hasExpense
+            MAX(CASE WHEN type = 'GASTO' THEN 1 ELSE 0 END) AS hasExpense,
+            MAX(CASE WHEN type = 'AHORRO' THEN 1 ELSE 0 END) AS hasSaving
         FROM transactions
         WHERE date LIKE :yearMonth || '%'
         GROUP BY date
