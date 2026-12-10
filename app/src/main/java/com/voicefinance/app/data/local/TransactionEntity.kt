@@ -8,9 +8,10 @@ import androidx.room.PrimaryKey
  * Entidad que representa un movimiento financiero local.
  *
  * Tipos soportados:
- * - "INGRESO": Dinero que entra en el mes.
- * - "GASTO": Dinero que sale en el mes.
- * - "AHORRO": Ahorro previo o independiente (suma al total ahorrado SIN alterar ingresos ni gastos).
+ * - "INGRESO": Dinero que entra al saldo disponible para usar.
+ * - "GASTO": Dinero que sale del saldo disponible para usar.
+ * - "AHORRO": Ahorro previo (suma a Mi Ahorro Guardado SIN quitar del saldo para usar).
+ * - "AHORRO_DESDE_SALDO": Traspaso al ahorro (QUITA del saldo para usar y SUMA a Mi Ahorro Guardado, sin contarse como gasto).
  */
 @Entity(
     tableName = "transactions",
@@ -19,7 +20,7 @@ import androidx.room.PrimaryKey
 data class TransactionEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
-    val type: String,        // "GASTO", "INGRESO" o "AHORRO"
+    val type: String,
     val amount: Double,
     val category: String,
     val description: String,
@@ -31,13 +32,20 @@ data class TransactionEntity(
     val isExpense: Boolean
         get() = type.equals(TYPE_EXPENSE, ignoreCase = true)
 
-    val isSaving: Boolean
+    val isPriorSaving: Boolean
         get() = type.equals(TYPE_SAVING, ignoreCase = true)
+
+    val isSavingFromBalance: Boolean
+        get() = type.equals(TYPE_SAVING_FROM_BALANCE, ignoreCase = true)
+
+    val isAnySaving: Boolean
+        get() = isPriorSaving || isSavingFromBalance
 
     companion object {
         const val TYPE_EXPENSE = "GASTO"
         const val TYPE_INCOME = "INGRESO"
         const val TYPE_SAVING = "AHORRO"
+        const val TYPE_SAVING_FROM_BALANCE = "AHORRO_DESDE_SALDO"
     }
 }
 

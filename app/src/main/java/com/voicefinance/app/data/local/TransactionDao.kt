@@ -21,7 +21,7 @@ interface TransactionDao {
     suspend fun deleteTransaction(transaction: TransactionEntity)
 
     /**
-     * Total de ingresos del mes seleccionado (NO incluye ahorros previos).
+     * Total de ingresos del mes seleccionado.
      */
     @Query(
         """
@@ -34,7 +34,7 @@ interface TransactionDao {
     fun observeMonthlyIncome(yearMonth: String): Flow<Double>
 
     /**
-     * Total de gastos del mes seleccionado.
+     * Total de gastos del mes seleccionado (NO incluye traspasos al ahorro).
      */
     @Query(
         """
@@ -47,8 +47,8 @@ interface TransactionDao {
     fun observeMonthlyExpense(yearMonth: String): Flow<Double>
 
     /**
-     * Balance disponible del mes seleccionado (Ingresos del mes - Gastos del mes).
-     * Los movimientos de tipo 'AHORRO' no quitan ni alteran este balance.
+     * Saldo libre del mes seleccionado: Ingresos - Gastos - Traspasos al ahorro.
+     * El ahorro previo ('AHORRO') NO quita ni suma aquí.
      */
     @Query(
         """
@@ -56,6 +56,7 @@ interface TransactionDao {
             SUM(CASE
                 WHEN type = 'INGRESO' THEN amount
                 WHEN type = 'GASTO' THEN -amount
+                WHEN type = 'AHORRO_DESDE_SALDO' THEN -amount
                 ELSE 0.0
             END),
             0.0
@@ -67,7 +68,7 @@ interface TransactionDao {
     fun observeMonthlyAvailableBalance(yearMonth: String): Flow<Double>
 
     /**
-     * Total histórico de todos los ingresos registrados (sin filtro de mes).
+     * Total histórico de todos los ingresos registrados.
      */
     @Query(
         """
@@ -79,7 +80,7 @@ interface TransactionDao {
     fun observeAllTimeIncome(): Flow<Double>
 
     /**
-     * Total histórico de todos los gastos registrados (sin filtro de mes).
+     * Total histórico de todos los gastos registrados.
      */
     @Query(
         """
@@ -91,7 +92,8 @@ interface TransactionDao {
     fun observeAllTimeExpense(): Flow<Double>
 
     /**
-     * Ahorro por balance histórico (Todos los Ingresos - Todos los Gastos).
+     * Saldo disponible para usar (Ingresos totales - Gastos totales - Dinero pasado al ahorro).
+     * El ahorro previo ('AHORRO') NO afecta este saldo.
      */
     @Query(
         """
@@ -99,6 +101,7 @@ interface TransactionDao {
             SUM(CASE
                 WHEN type = 'INGRESO' THEN amount
                 WHEN type = 'GASTO' THEN -amount
+                WHEN type = 'AHORRO_DESDE_SALDO' THEN -amount
                 ELSE 0.0
             END),
             0.0
@@ -109,7 +112,7 @@ interface TransactionDao {
     fun observeAllTimeBalanceSaved(): Flow<Double>
 
     /**
-     * Dinero ahorrado previo / independiente (tipo 'AHORRO') que NO quita dinero del Ingreso.
+     * Ahorro previo (dinero que ya tenías ahorrado aparte, NO quita del saldo).
      */
     @Query(
         """
@@ -118,33 +121,45 @@ interface TransactionDao {
         WHERE type = 'AHORRO'
         """
     )
-    fun observeIndependentSavingsTotal(): Flow<Double>
+    fun observePriorSavingsTotal(): Flow<Double>
 
     /**
-     * Total de aportes independientes de ahorro registrados en el mes seleccionado.
+     * Ahorro traspasado desde tu saldo para usar (SÍ quita del saldo y suma al ahorro).
      */
     @Query(
         """
         SELECT COALESCE(SUM(amount), 0.0)
         FROM transactions
-        WHERE type = 'AHORRO'
+        WHERE type = 'AHORRO_DESDE_SALDO'
+        """
+    )
+    fun observeTransferredSavingsTotal(): Flow<Double>
+
+    /**
+     * Total de aportes al ahorro (previos + desde saldo) en el mes seleccionado.
+     */
+    @Query(
+        """
+        SELECT COALESCE(SUM(amount), 0.0)
+        FROM transactions
+        WHERE type IN ('AHORRO', 'AHORRO_DESDE_SALDO')
           AND date LIKE :yearMonth || '%'
         """
     )
-    fun observeMonthlyIndependentSavings(yearMonth: String): Flow<Double>
+    fun observeMonthlySavings(yearMonth: String): Flow<Double>
 
     /**
-     * Historial completo de todos los ahorros previos/independientes agregados.
+     * Historial completo de todos los aportes al ahorro (previos y desde saldo).
      */
     @Query(
         """
         SELECT *
         FROM transactions
-        WHERE type = 'AHORRO'
+        WHERE type IN ('AHORRO', 'AHORRO_DESDE_SALDO')
         ORDER BY date DESC, id DESC
         """
     )
-    fun observeAllIndependentSavings(): Flow<List<TransactionEntity>>
+    fun observeAllSavingsEntries(): Flow<List<TransactionEntity>>
 
     /**
      * Lista reactiva de movimientos filtrados por una fecha exacta (YYYY-MM-DD).
@@ -199,7 +214,7 @@ interface TransactionDao {
             date,
             MAX(CASE WHEN type = 'INGRESO' THEN 1 ELSE 0 END) AS hasIncome,
             MAX(CASE WHEN type = 'GASTO' THEN 1 ELSE 0 END) AS hasExpense,
-            MAX(CASE WHEN type = 'AHORRO' THEN 1 ELSE 0 END) AS hasSaving
+            MAX(CASE WHEN type IN ('AHORRO', 'AHORRO_DESDE_SALDO') THEN 1 ELSE 0 END) AS hasSaving
         FROM transactions
         WHERE date LIKE :yearMonth || '%'
         GROUP BY date

@@ -256,13 +256,13 @@ fun FinanceDashboardScreen(
         ) {
             when (activeTab) {
                 BottomTab.HOME -> {
-                    // 1. Tarjeta Hero del Saldo Disponible para Usar (solo Ingresos - Gastos, sin sumar ahorros)
+                    // 1. Tarjeta Hero del Saldo Disponible para Usar (solo Ingresos - Gastos - Traspasos al ahorro)
                     item {
                         HeroSpendableBalanceCard(
                             spendableBalance = uiState.spendableBalance,
                             allTimeIncome = uiState.allTimeIncome,
                             allTimeExpense = uiState.allTimeExpense,
-                            independentSavingsTotal = uiState.independentSavingsTotal,
+                            totalSavingsFund = uiState.totalSavingsFund,
                             selectedYearMonth = uiState.selectedYearMonth,
                             monthlyBalance = uiState.availableBalance,
                             onSavingsBannerClick = { selectedTabIndex = BottomTab.SAVINGS.ordinal }
@@ -328,7 +328,7 @@ fun FinanceDashboardScreen(
                             yearMonth = uiState.selectedYearMonth,
                             income = uiState.monthlyIncome,
                             expense = uiState.monthlyExpense,
-                            independentSavings = uiState.monthlyIndependentSavings
+                            monthlySavings = uiState.monthlySavings
                         )
                     }
 
@@ -346,7 +346,8 @@ fun FinanceDashboardScreen(
                             SummaryFilter.ALL -> true
                             SummaryFilter.INCOME -> cat.type.equals(TransactionEntity.TYPE_INCOME, ignoreCase = true)
                             SummaryFilter.EXPENSE -> cat.type.equals(TransactionEntity.TYPE_EXPENSE, ignoreCase = true)
-                            SummaryFilter.SAVING -> cat.type.equals(TransactionEntity.TYPE_SAVING, ignoreCase = true)
+                            SummaryFilter.SAVING -> cat.type.equals(TransactionEntity.TYPE_SAVING, ignoreCase = true) ||
+                                    cat.type.equals(TransactionEntity.TYPE_SAVING_FROM_BALANCE, ignoreCase = true)
                         }
                     }
 
@@ -355,7 +356,7 @@ fun FinanceDashboardScreen(
                             categories = filteredCategories,
                             monthlyIncome = uiState.monthlyIncome,
                             monthlyExpense = uiState.monthlyExpense,
-                            monthlyIndependentSavings = uiState.monthlyIndependentSavings
+                            monthlySavings = uiState.monthlySavings
                         )
                     }
 
@@ -365,7 +366,7 @@ fun FinanceDashboardScreen(
                             SummaryFilter.ALL -> true
                             SummaryFilter.INCOME -> tx.isIncome
                             SummaryFilter.EXPENSE -> tx.isExpense
-                            SummaryFilter.SAVING -> tx.isSaving
+                            SummaryFilter.SAVING -> tx.isAnySaving
                         }
                     }
 
@@ -377,7 +378,7 @@ fun FinanceDashboardScreen(
                             SummaryFilter.ALL -> filteredTransactions.sumOf {
                                 when {
                                     it.isIncome -> it.amount
-                                    it.isExpense -> -it.amount
+                                    it.isExpense || it.isSavingFromBalance -> -it.amount
                                     else -> 0.0
                                 }
                             }
@@ -432,19 +433,22 @@ fun FinanceDashboardScreen(
                 }
 
                 BottomTab.SAVINGS -> {
-                    // 1. Hero de Dinero Ahorrado (aparte, sin sumarlo con ingresos ni saldo)
+                    // 1. Hero de Dinero Ahorrado + 2 apartados: Ahorro previo vs Pasar de mi saldo
                     item {
                         SavingsOverviewSection(
                             yearMonth = uiState.selectedYearMonth,
-                            independentSavingsTotal = uiState.independentSavingsTotal,
+                            totalSavingsFund = uiState.totalSavingsFund,
+                            priorSavingsTotal = uiState.priorSavingsTotal,
+                            transferredSavingsTotal = uiState.transferredSavingsTotal,
                             spendableBalance = uiState.spendableBalance,
                             allTimeIncome = uiState.allTimeIncome,
                             monthlyBalanceSaved = uiState.availableBalance,
-                            onAddIndependentSaving = { openAddModal(TransactionEntity.TYPE_SAVING) }
+                            onAddPriorSaving = { openAddModal(TransactionEntity.TYPE_SAVING) },
+                            onAddSavingFromBalance = { openAddModal(TransactionEntity.TYPE_SAVING_FROM_BALANCE) }
                         )
                     }
 
-                    // 2. Historial de todos los ahorros previos / independientes
+                    // 2. Historial de todos los movimientos de ahorro
                     item {
                         Row(
                             modifier = Modifier
@@ -454,13 +458,13 @@ fun FinanceDashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Ahorros previos y aportes (${uiState.allIndependentSavingsList.size})",
+                                text = "Movimientos de ahorro (${uiState.allSavingsList.size})",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
                                 color = TextPrimary
                             )
                             Text(
-                                text = formatCurrency(uiState.independentSavingsTotal),
+                                text = formatCurrency(uiState.totalSavingsFund),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = GoldSaving
@@ -468,17 +472,17 @@ fun FinanceDashboardScreen(
                         }
                     }
 
-                    if (uiState.allIndependentSavingsList.isEmpty()) {
+                    if (uiState.allSavingsList.isEmpty()) {
                         item {
                             EmptyStateCard(
-                                title = "Aún no has agregado ahorro previo",
-                                subtitle = "Usa el botón '+ Agregar ahorro que ya tenía' para sumar tus ahorros guardados sin tocar ni descontar tus ingresos del mes."
+                                title = "Aún no tienes ahorros registrados",
+                                subtitle = "Usa 'Pasar de mi saldo' para ahorrar descontando de tu sueldo, o 'Ahorro previo' para dinero que ya tenías guardado."
                             )
                         }
                     } else {
                         items(
-                            items = uiState.allIndependentSavingsList,
-                            key = { "indep_sav_${it.id}" }
+                            items = uiState.allSavingsList,
+                            key = { "sav_${it.id}" }
                         ) { savingTx ->
                             TransactionRowCard(
                                 transaction = savingTx,
@@ -632,7 +636,7 @@ private fun HeroSpendableBalanceCard(
     spendableBalance: Double,
     allTimeIncome: Double,
     allTimeExpense: Double,
-    independentSavingsTotal: Double,
+    totalSavingsFund: Double,
     selectedYearMonth: YearMonth,
     monthlyBalance: Double,
     onSavingsBannerClick: () -> Unit
@@ -839,7 +843,7 @@ private fun HeroSpendableBalanceCard(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = formatCurrency(independentSavingsTotal),
+                        text = formatCurrency(totalSavingsFund),
                         color = Color(0xFFFDE68A),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
@@ -942,7 +946,7 @@ private fun MonthlyFlowComparisonCard(
     yearMonth: YearMonth,
     income: Double,
     expense: Double,
-    independentSavings: Double
+    monthlySavings: Double
 ) {
     val spanishLocale = Locale("es", "ES")
     val monthTitle = yearMonth.month.getDisplayName(TextStyle.FULL, spanishLocale)
@@ -1035,8 +1039,8 @@ private fun MonthlyFlowComparisonCard(
                 )
                 MiniMetricBox(
                     modifier = Modifier.weight(1f),
-                    label = "Ahorro extra",
-                    value = formatCurrency(independentSavings),
+                    label = "Ahorrado",
+                    value = formatCurrency(monthlySavings),
                     color = GoldSaving,
                     bgColor = GoldSoft
                 )
@@ -1118,7 +1122,7 @@ private fun CategoryBreakdownCard(
     categories: List<CategorySummary>,
     monthlyIncome: Double,
     monthlyExpense: Double,
-    monthlyIndependentSavings: Double
+    monthlySavings: Double
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1148,10 +1152,11 @@ private fun CategoryBreakdownCard(
             } else {
                 categories.forEach { item ->
                     val isIncome = item.type.equals(TransactionEntity.TYPE_INCOME, ignoreCase = true)
-                    val isSaving = item.type.equals(TransactionEntity.TYPE_SAVING, ignoreCase = true)
+                    val isPriorSaving = item.type.equals(TransactionEntity.TYPE_SAVING, ignoreCase = true)
+                    val isSavingFromBalance = item.type.equals(TransactionEntity.TYPE_SAVING_FROM_BALANCE, ignoreCase = true)
                     val denominator = when {
                         isIncome -> monthlyIncome
-                        isSaving -> monthlyIndependentSavings
+                        isPriorSaving || isSavingFromBalance -> monthlySavings
                         else -> monthlyExpense
                     }
                     val ratio = if (denominator > 0.0) {
@@ -1162,13 +1167,20 @@ private fun CategoryBreakdownCard(
                     val pct = (ratio * 100).toInt()
                     val color = when {
                         isIncome -> EmeraldIncome
-                        isSaving -> GoldSaving
+                        isSavingFromBalance -> TealSaving
+                        isPriorSaving -> GoldSaving
                         else -> CoralExpense
                     }
                     val softBg = when {
                         isIncome -> EmeraldSoft
-                        isSaving -> GoldSoft
+                        isSavingFromBalance -> Color(0xFFF0FDFA)
+                        isPriorSaving -> GoldSoft
                         else -> CoralSoft
+                    }
+                    val typeLabel = when {
+                        isSavingFromBalance -> "AHORRO DE SALDO"
+                        isPriorSaving -> "AHORRO PREVIO"
+                        else -> item.type
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1206,7 +1218,7 @@ private fun CategoryBreakdownCard(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = item.type,
+                                        text = typeLabel,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = color
@@ -1240,11 +1252,14 @@ private fun CategoryBreakdownCard(
 @Composable
 private fun SavingsOverviewSection(
     yearMonth: YearMonth,
-    independentSavingsTotal: Double,
+    totalSavingsFund: Double,
+    priorSavingsTotal: Double,
+    transferredSavingsTotal: Double,
     spendableBalance: Double,
     allTimeIncome: Double,
     monthlyBalanceSaved: Double,
-    onAddIndependentSaving: () -> Unit
+    onAddPriorSaving: () -> Unit,
+    onAddSavingFromBalance: () -> Unit
 ) {
     val spanishLocale = Locale("es", "ES")
     val shortMonth = yearMonth.month.getDisplayName(TextStyle.SHORT, spanishLocale)
@@ -1258,7 +1273,7 @@ private fun SavingsOverviewSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Tarjeta Hero de Dinero Ahorrado (SOLO ahorro, sin sumarlo con sueldo ni ingresos)
+        // Tarjeta Hero de Dinero Ahorrado (SOLO ahorro, sin sumarlo con tu saldo para usar)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(22.dp),
@@ -1305,7 +1320,7 @@ private fun SavingsOverviewSection(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = formatCurrency(independentSavingsTotal),
+                    text = formatCurrency(totalSavingsFund),
                     color = Color.White,
                     fontSize = 35.sp,
                     fontWeight = FontWeight.ExtraBold
@@ -1318,7 +1333,7 @@ private fun SavingsOverviewSection(
                     color = Color.White.copy(alpha = 0.16f)
                 ) {
                     Text(
-                        text = "Cuenta de ahorro aparte · No se suma ni descuenta de tu sueldo para usar",
+                        text = "Cuenta de ahorro aparte · No se suma a tu sueldo para usar",
                         color = Color.White.copy(alpha = 0.95f),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
@@ -1328,7 +1343,133 @@ private fun SavingsOverviewSection(
             }
         }
 
-        // Tarjeta informativa separada con tu sueldo libre actual (sin mezclarlo con el ahorro)
+        // Dos tarjetas lado a lado: Ahorro previo vs Ahorro pasado de tu saldo
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Card(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = GoldSoft),
+                border = BorderStroke(1.dp, GoldBorder)
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Ahorro previo",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = GoldSaving
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = formatCurrency(priorSavingsTotal),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "No quita del saldo",
+                        fontSize = 11.sp,
+                        color = TextSecondary
+                    )
+                }
+            }
+
+            Card(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDFA)),
+                border = BorderStroke(1.dp, Color(0xFF99F6E4))
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Desde mi saldo",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TealSaving
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = formatCurrency(transferredSavingsTotal),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Pasado de tu sueldo",
+                        fontSize = 11.sp,
+                        color = TextSecondary
+                    )
+                }
+            }
+        }
+
+        // Dos botones dedicados para elegir en 1 toque
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onAddSavingFromBalance,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = TealSaving,
+                    contentColor = Color.White
+                ),
+                contentPadding = PaddingValues(horizontal = 10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Savings,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Pasar de saldo",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    maxLines = 1
+                )
+            }
+
+            Button(
+                onClick = onAddPriorSaving,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = GoldSaving,
+                    contentColor = Color.White
+                ),
+                contentPadding = PaddingValues(horizontal = 10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Ahorro previo",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    maxLines = 1
+                )
+            }
+        }
+
+        // Tarjeta informativa separada con tu saldo disponible para usar
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -1344,14 +1485,14 @@ private fun SavingsOverviewSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Sueldo libre para usar (por separado)",
+                        text = "Saldo libre para usar (por separado)",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = EmeraldIncome
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (allTimeIncome > 0) "$retainedPct% libre · $shortMonth: ${formatCurrency(monthlyBalanceSaved)}" else "Ingresos − Gastos",
+                        text = if (allTimeIncome > 0) "$retainedPct% libre · $shortMonth: ${formatCurrency(monthlyBalanceSaved)}" else "Ingresos − Gastos − Ahorro de saldo",
                         fontSize = 11.sp,
                         color = TextSecondary
                     )
@@ -1363,31 +1504,6 @@ private fun SavingsOverviewSection(
                     color = if (spendableBalance >= 0) TextPrimary else CoralExpense
                 )
             }
-        }
-
-        // Botón destacado para agregar ahorro (sin tocar el sueldo)
-        Button(
-            onClick = onAddIndependentSaving,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = GoldSaving,
-                contentColor = Color.White
-            )
-        ) {
-            Icon(
-                imageVector = Icons.Default.Savings,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "Agregar ahorro",
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
-            )
         }
     }
 }
@@ -1683,17 +1799,19 @@ private fun TransactionRowCard(
 ) {
     val accentColor = when {
         transaction.isIncome -> EmeraldIncome
-        transaction.isSaving -> GoldSaving
+        transaction.isSavingFromBalance -> TealSaving
+        transaction.isPriorSaving -> GoldSaving
         else -> CoralExpense
     }
     val badgeBg = when {
         transaction.isIncome -> EmeraldSoft
-        transaction.isSaving -> GoldSoft
+        transaction.isSavingFromBalance -> Color(0xFFF0FDFA)
+        transaction.isPriorSaving -> GoldSoft
         else -> CoralSoft
     }
     val sign = when {
         transaction.isIncome -> "+"
-        transaction.isSaving -> "+"
+        transaction.isAnySaving -> "+"
         else -> "-"
     }
 
@@ -1741,16 +1859,16 @@ private fun TransactionRowCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (transaction.isSaving) {
+                    if (transaction.isAnySaving) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = GoldSoft
+                            color = badgeBg
                         ) {
                             Text(
-                                text = "Ahorro",
+                                text = if (transaction.isSavingFromBalance) "Desde saldo" else "Previo",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = GoldSaving,
+                                color = accentColor,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                             )
                         }
@@ -1819,12 +1937,16 @@ private fun TransactionFormDialog(
     fun categoriesFor(type: String): List<String> = when (type) {
         TransactionEntity.TYPE_INCOME -> listOf("Salario", "Freelance", "Ventas", "Negocio", "Regalo", "Otros")
         TransactionEntity.TYPE_SAVING -> listOf("Ahorro previo", "Alcancía", "Fondo emergencia", "Cuenta ahorros", "Inversión")
+        TransactionEntity.TYPE_SAVING_FROM_BALANCE -> listOf("Ahorro de sueldo", "Meta", "Fondo emergencia", "Inversión", "Alcancía")
         else -> listOf("Alimentación", "Transporte", "Hogar", "Servicios", "Compras", "Salud", "Ocio", "Educación", "Otros")
     }
 
     var selectedType by remember(editingTransaction?.id, initialType) {
         mutableStateOf(editingTransaction?.type ?: initialType)
     }
+
+    val isAnySavingSelected = selectedType == TransactionEntity.TYPE_SAVING ||
+            selectedType == TransactionEntity.TYPE_SAVING_FROM_BALANCE
 
     val initialAmountFormatted = remember(editingTransaction?.id) {
         editingTransaction?.amount?.let { amt ->
@@ -1853,6 +1975,7 @@ private fun TransactionFormDialog(
 
     val accentColor = when (selectedType) {
         TransactionEntity.TYPE_INCOME -> EmeraldIncome
+        TransactionEntity.TYPE_SAVING_FROM_BALANCE -> TealSaving
         TransactionEntity.TYPE_SAVING -> GoldSaving
         else -> CoralExpense
     }
@@ -1865,12 +1988,14 @@ private fun TransactionFormDialog(
                 Text(
                     text = if (isEditMode) {
                         when (selectedType) {
-                            TransactionEntity.TYPE_SAVING -> "Editar Ahorro"
+                            TransactionEntity.TYPE_SAVING_FROM_BALANCE -> "Editar Ahorro de Saldo"
+                            TransactionEntity.TYPE_SAVING -> "Editar Ahorro Previo"
                             TransactionEntity.TYPE_INCOME -> "Editar Ingreso"
                             else -> "Editar Gasto"
                         }
                     } else {
                         when (selectedType) {
+                            TransactionEntity.TYPE_SAVING_FROM_BALANCE -> "Pasar Saldo al Ahorro"
                             TransactionEntity.TYPE_SAVING -> "Agregar Ahorro Previo"
                             TransactionEntity.TYPE_INCOME -> "Registrar Ingreso"
                             else -> "Registrar Gasto"
@@ -1957,18 +2082,43 @@ private fun TransactionFormDialog(
                     TypeSelectorPill(
                         modifier = Modifier.weight(1f),
                         label = "Ahorro",
-                        selected = selectedType == TransactionEntity.TYPE_SAVING,
-                        activeColor = GoldSaving,
-                        onClick = { switchType(TransactionEntity.TYPE_SAVING) }
+                        selected = isAnySavingSelected,
+                        activeColor = if (selectedType == TransactionEntity.TYPE_SAVING_FROM_BALANCE) TealSaving else GoldSaving,
+                        onClick = {
+                            if (!isAnySavingSelected) {
+                                switchType(TransactionEntity.TYPE_SAVING_FROM_BALANCE)
+                            }
+                        }
                     )
                 }
 
-                // Nota informativa clara cuando se selecciona AHORRO
-                if (selectedType == TransactionEntity.TYPE_SAVING) {
+                // Sub-selector claro cuando se selecciona Ahorro: Desde mi saldo vs Ahorro previo
+                if (isAnySavingSelected) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        TypeSelectorPill(
+                            modifier = Modifier.weight(1f),
+                            label = "Desde mi saldo",
+                            selected = selectedType == TransactionEntity.TYPE_SAVING_FROM_BALANCE,
+                            activeColor = TealSaving,
+                            onClick = { switchType(TransactionEntity.TYPE_SAVING_FROM_BALANCE) }
+                        )
+                        TypeSelectorPill(
+                            modifier = Modifier.weight(1f),
+                            label = "Ahorro previo",
+                            selected = selectedType == TransactionEntity.TYPE_SAVING,
+                            activeColor = GoldSaving,
+                            onClick = { switchType(TransactionEntity.TYPE_SAVING) }
+                        )
+                    }
+
+                    val isFromBalance = selectedType == TransactionEntity.TYPE_SAVING_FROM_BALANCE
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = GoldSoft,
-                        border = BorderStroke(1.dp, GoldBorder)
+                        color = if (isFromBalance) Color(0xFFF0FDFA) else GoldSoft,
+                        border = BorderStroke(1.dp, if (isFromBalance) Color(0xFF99F6E4) else GoldBorder)
                     ) {
                         Row(
                             modifier = Modifier.padding(10.dp),
@@ -1977,14 +2127,18 @@ private fun TransactionFormDialog(
                             Icon(
                                 imageVector = Icons.Default.Info,
                                 contentDescription = null,
-                                tint = GoldSaving,
+                                tint = if (isFromBalance) TealSaving else GoldSaving,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Suma directo a tu dinero ahorrado sin descontar ni alterar tus ingresos.",
+                                text = if (isFromBalance) {
+                                    "Descuenta de tu Saldo para usar y lo pasa a Mi Ahorro Guardado (sin contarlo como gasto)."
+                                } else {
+                                    "Suma a Mi Ahorro Guardado sin descontar ni tocar tu Saldo para usar."
+                                },
                                 fontSize = 11.sp,
-                                color = Color(0xFF92400E)
+                                color = if (isFromBalance) Color(0xFF115E59) else Color(0xFF92400E)
                             )
                         }
                     }
@@ -2036,6 +2190,7 @@ private fun TransactionFormDialog(
                     placeholder = {
                         Text(
                             when (selectedType) {
+                                TransactionEntity.TYPE_SAVING_FROM_BALANCE -> "Ej. Apartado de mi sueldo"
                                 TransactionEntity.TYPE_SAVING -> "Ej. Dinero ahorrado en efectivo"
                                 TransactionEntity.TYPE_INCOME -> "Ej. Pago de quincena"
                                 else -> "Ej. Almuerzo o transporte"
@@ -2107,6 +2262,7 @@ private fun categoryIconFor(category: String, type: String): ImageVector {
     val norm = category.lowercase(Locale.ROOT)
     return when {
         type.equals(TransactionEntity.TYPE_SAVING, ignoreCase = true) ||
+                type.equals(TransactionEntity.TYPE_SAVING_FROM_BALANCE, ignoreCase = true) ||
                 norm.contains("ahorro") || norm.contains("alcanc") || norm.contains("fondo") -> Icons.Default.Savings
         norm.contains("inversi") -> Icons.Default.TrendingUp
         norm.contains("aliment") || norm.contains("comida") || norm.contains("almuerzo") || norm.contains("restaur") -> Icons.Default.Restaurant
