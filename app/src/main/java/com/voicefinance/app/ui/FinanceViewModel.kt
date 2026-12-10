@@ -39,14 +39,10 @@ data class FinanceDashboardUiState(
     val allIndependentSavingsList: List<TransactionEntity> = emptyList()
 ) {
     /**
-     * Valor Total real que tiene el usuario (todos los ingresos - todos los gastos + todo el ahorro previo).
+     * Dinero disponible para usar (Todos los Ingresos - Todos los Gastos), SIN sumar ahorros.
      */
-    val grandTotalMoney: Double
-        get() = independentSavingsTotal + allTimeBalanceSaved
-
-    /** Alias semántico para el apartado de ahorros. */
-    val grandTotalSaved: Double
-        get() = grandTotalMoney
+    val spendableBalance: Double
+        get() = allTimeBalanceSaved
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

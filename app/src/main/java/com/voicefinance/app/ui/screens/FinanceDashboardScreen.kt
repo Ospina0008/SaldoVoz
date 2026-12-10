@@ -256,10 +256,10 @@ fun FinanceDashboardScreen(
         ) {
             when (activeTab) {
                 BottomTab.HOME -> {
-                    // 1. Tarjeta Hero del Valor Total Acumulado
+                    // 1. Tarjeta Hero del Saldo Disponible para Usar (solo Ingresos - Gastos, sin sumar ahorros)
                     item {
-                        HeroTotalBalanceCard(
-                            grandTotalMoney = uiState.grandTotalMoney,
+                        HeroSpendableBalanceCard(
+                            spendableBalance = uiState.spendableBalance,
                             allTimeIncome = uiState.allTimeIncome,
                             allTimeExpense = uiState.allTimeExpense,
                             independentSavingsTotal = uiState.independentSavingsTotal,
@@ -432,13 +432,12 @@ fun FinanceDashboardScreen(
                 }
 
                 BottomTab.SAVINGS -> {
-                    // 1. Hero de Dinero Total Ahorrado + Desglose (Ahorro Previo vs Balance Total de Ingresos)
+                    // 1. Hero de Dinero Ahorrado (aparte, sin sumarlo con ingresos ni saldo)
                     item {
                         SavingsOverviewSection(
                             yearMonth = uiState.selectedYearMonth,
-                            grandTotalSaved = uiState.grandTotalSaved,
                             independentSavingsTotal = uiState.independentSavingsTotal,
-                            allTimeBalanceSaved = uiState.allTimeBalanceSaved,
+                            spendableBalance = uiState.spendableBalance,
                             allTimeIncome = uiState.allTimeIncome,
                             monthlyBalanceSaved = uiState.availableBalance,
                             onAddIndependentSaving = { openAddModal(TransactionEntity.TYPE_SAVING) }
@@ -629,8 +628,8 @@ private fun CompactMonthPill(
 }
 
 @Composable
-private fun HeroTotalBalanceCard(
-    grandTotalMoney: Double,
+private fun HeroSpendableBalanceCard(
+    spendableBalance: Double,
     allTimeIncome: Double,
     allTimeExpense: Double,
     independentSavingsTotal: Double,
@@ -643,9 +642,8 @@ private fun HeroTotalBalanceCard(
         .replace(".", "")
         .replaceFirstChar { it.titlecase(spanishLocale) }
 
-    val totalInflow = allTimeIncome + independentSavingsTotal
-    val retainedRatio = if (totalInflow > 0.0) {
-        (grandTotalMoney / totalInflow).toFloat().coerceIn(0f, 1f)
+    val retainedRatio = if (allTimeIncome > 0.0) {
+        (spendableBalance / allTimeIncome).toFloat().coerceIn(0f, 1f)
     } else {
         0f
     }
@@ -672,9 +670,9 @@ private fun HeroTotalBalanceCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Valor Total Disponible",
+                    text = "Saldo para usar",
                     color = Color.White.copy(alpha = 0.85f),
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
@@ -700,8 +698,8 @@ private fun HeroTotalBalanceCard(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = formatCurrency(grandTotalMoney),
-                color = if (grandTotalMoney >= 0) Color.White else Color(0xFFFECDD3),
+                text = formatCurrency(spendableBalance),
+                color = if (spendableBalance >= 0) Color.White else Color(0xFFFECDD3),
                 fontSize = 35.sp,
                 fontWeight = FontWeight.ExtraBold
             )
@@ -714,13 +712,13 @@ private fun HeroTotalBalanceCard(
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(RoundedCornerShape(4.dp)),
-                color = if (grandTotalMoney >= 0) Color(0xFF34D399) else Color(0xFFFB7185),
+                color = if (spendableBalance >= 0) Color(0xFF34D399) else Color(0xFFFB7185),
                 trackColor = Color.White.copy(alpha = 0.18f)
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Fila interna compacta: Ingresos Totales vs Gastos Totales (todo el historial)
+            // Fila interna compacta: Ingresos totales vs Gastos totales
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -813,7 +811,7 @@ private fun HeroTotalBalanceCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Banda rápida interactiva mostrando el ahorro previo incluido en el Valor Total
+            // Banda separada de Ahorro (no se suma al saldo para usar)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -833,7 +831,7 @@ private fun HeroTotalBalanceCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Ahorro previo incluido",
+                        text = "Ahorro (aparte)",
                         color = Color(0xFFFEF3C7),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -1242,9 +1240,8 @@ private fun CategoryBreakdownCard(
 @Composable
 private fun SavingsOverviewSection(
     yearMonth: YearMonth,
-    grandTotalSaved: Double,
     independentSavingsTotal: Double,
-    allTimeBalanceSaved: Double,
+    spendableBalance: Double,
     allTimeIncome: Double,
     monthlyBalanceSaved: Double,
     onAddIndependentSaving: () -> Unit
@@ -1254,14 +1251,14 @@ private fun SavingsOverviewSection(
         .replace(".", "")
         .replaceFirstChar { it.titlecase(spanishLocale) }
 
-    val savingsRatePct = if (allTimeIncome > 0.0) {
-        ((allTimeBalanceSaved / allTimeIncome) * 100).toInt().coerceIn(0, 100)
+    val retainedPct = if (allTimeIncome > 0.0) {
+        ((spendableBalance / allTimeIncome) * 100).toInt().coerceIn(0, 100)
     } else {
         0
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Tarjeta Hero de Dinero Total Ahorrado (Gran Total Histórico)
+        // Tarjeta Hero de Dinero Ahorrado (SOLO ahorro, sin sumarlo con sueldo ni ingresos)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(22.dp),
@@ -1273,7 +1270,7 @@ private fun SavingsOverviewSection(
                     .fillMaxWidth()
                     .background(
                         Brush.linearGradient(
-                            colors = listOf(Color(0xFF064E3B), EmeraldIncome, TealSaving)
+                            colors = listOf(Color(0xFF92400E), GoldSaving, Color(0xFFF59E0B))
                         )
                     )
                     .padding(20.dp)
@@ -1284,8 +1281,8 @@ private fun SavingsOverviewSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Valor Total Ahorrado",
-                        color = Color.White.copy(alpha = 0.88f),
+                        text = "Mi Ahorro Guardado",
+                        color = Color.White.copy(alpha = 0.90f),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -1293,13 +1290,13 @@ private fun SavingsOverviewSection(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.18f)),
+                            .background(Color.White.copy(alpha = 0.20f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Savings,
                             contentDescription = null,
-                            tint = Color(0xFFFDE68A),
+                            tint = Color.White,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -1308,9 +1305,9 @@ private fun SavingsOverviewSection(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = formatCurrency(grandTotalSaved),
+                    text = formatCurrency(independentSavingsTotal),
                     color = Color.White,
-                    fontSize = 34.sp,
+                    fontSize = 35.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
 
@@ -1318,11 +1315,11 @@ private fun SavingsOverviewSection(
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color.White.copy(alpha = 0.14f)
+                    color = Color.White.copy(alpha = 0.16f)
                 ) {
                     Text(
-                        text = "Ahorro previo (${formatCurrency(independentSavingsTotal)}) + Saldo ingresos (${formatCurrency(allTimeBalanceSaved)})",
-                        color = Color.White.copy(alpha = 0.94f),
+                        text = "Cuenta de ahorro aparte · No se suma ni descuenta de tu sueldo para usar",
+                        color = Color.White.copy(alpha = 0.95f),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -1331,77 +1328,44 @@ private fun SavingsOverviewSection(
             }
         }
 
-        // Dos tarjetas lado a lado: Ahorro Previo (nuevo) + Saldo Total de Ingresos (el que ya estaba)
-        Row(
+        // Tarjeta informativa separada con tu sueldo libre actual (sin mezclarlo con el ahorro)
+        Card(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = EmeraldSoft),
+            border = BorderStroke(1.dp, EmeraldBorder)
         ) {
-            Card(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = GoldSoft),
-                border = BorderStroke(1.dp, GoldBorder)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Ahorro Previo",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = GoldSaving
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = formatCurrency(independentSavingsTotal),
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "No quita de tus ingresos",
-                        fontSize = 11.sp,
-                        color = TextSecondary
-                    )
-                }
-            }
-
-            Card(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = EmeraldSoft),
-                border = BorderStroke(1.dp, EmeraldBorder)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "Saldo Ingresos (Total)",
+                        text = "Sueldo libre para usar (por separado)",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = EmeraldIncome
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = formatCurrency(allTimeBalanceSaved),
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (allTimeBalanceSaved >= 0) TextPrimary else CoralExpense,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (allTimeIncome > 0) "$savingsRatePct% ahorrado · $shortMonth: ${formatCurrency(monthlyBalanceSaved)}" else "Ingresos − Gastos",
+                        text = if (allTimeIncome > 0) "$retainedPct% libre · $shortMonth: ${formatCurrency(monthlyBalanceSaved)}" else "Ingresos − Gastos",
                         fontSize = 11.sp,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = TextSecondary
                     )
                 }
+                Text(
+                    text = formatCurrency(spendableBalance),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (spendableBalance >= 0) TextPrimary else CoralExpense
+                )
             }
         }
 
-        // Botón destacado para agregar ahorro que ya tenía (sin tocar ingresos)
+        // Botón destacado para agregar ahorro (sin tocar el sueldo)
         Button(
             onClick = onAddIndependentSaving,
             modifier = Modifier
@@ -1420,7 +1384,7 @@ private fun SavingsOverviewSection(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Agregar ahorro que ya tenía",
+                text = "Agregar ahorro",
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp
             )
