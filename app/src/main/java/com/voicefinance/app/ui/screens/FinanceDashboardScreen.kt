@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalHospital
@@ -141,13 +142,15 @@ fun FinanceDashboardScreen(
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onDeleteTransaction: (TransactionEntity) -> Unit,
-    onAddTransaction: (type: String, amount: Double, category: String, description: String, date: LocalDate) -> Unit
+    onAddTransaction: (type: String, amount: Double, category: String, description: String, date: LocalDate) -> Unit,
+    onUpdateTransaction: (existing: TransactionEntity, type: String, amount: Double, category: String, description: String, date: LocalDate) -> Unit
 ) {
     var selectedTabIndex by remember { mutableIntStateOf(0) }
     var summaryFilter by remember { mutableStateOf(SummaryFilter.ALL) }
 
     var showAddDialog by remember { mutableStateOf(false) }
     var dialogInitialType by remember { mutableStateOf(TransactionEntity.TYPE_EXPENSE) }
+    var transactionBeingEdited by remember { mutableStateOf<TransactionEntity?>(null) }
     var transactionPendingDelete by remember { mutableStateOf<TransactionEntity?>(null) }
 
     val activeTab = BottomTab.entries[selectedTabIndex]
@@ -311,6 +314,7 @@ fun FinanceDashboardScreen(
                             TransactionRowCard(
                                 transaction = tx,
                                 showDateBadge = false,
+                                onEditClick = { transactionBeingEdited = tx },
                                 onDeleteClick = { transactionPendingDelete = tx }
                             )
                         }
@@ -420,6 +424,7 @@ fun FinanceDashboardScreen(
                             TransactionRowCard(
                                 transaction = tx,
                                 showDateBadge = true,
+                                onEditClick = { transactionBeingEdited = tx },
                                 onDeleteClick = { transactionPendingDelete = tx }
                             )
                         }
@@ -479,6 +484,7 @@ fun FinanceDashboardScreen(
                             TransactionRowCard(
                                 transaction = savingTx,
                                 showDateBadge = true,
+                                onEditClick = { transactionBeingEdited = savingTx },
                                 onDeleteClick = { transactionPendingDelete = savingTx }
                             )
                         }
@@ -491,13 +497,31 @@ fun FinanceDashboardScreen(
     }
 
     if (showAddDialog) {
-        AddTransactionDialog(
+        TransactionFormDialog(
             initialDate = uiState.selectedDate,
             initialType = dialogInitialType,
+            editingTransaction = null,
             onDismiss = { showAddDialog = false },
             onConfirm = { type, amount, category, description, date ->
                 onAddTransaction(type, amount, category, description, date)
                 showAddDialog = false
+            }
+        )
+    }
+
+    transactionBeingEdited?.let { existingTx ->
+        val parsedExistingDate = runCatching {
+            LocalDate.parse(existingTx.date, DateTimeFormatter.ISO_LOCAL_DATE)
+        }.getOrDefault(uiState.selectedDate)
+
+        TransactionFormDialog(
+            initialDate = parsedExistingDate,
+            initialType = existingTx.type,
+            editingTransaction = existingTx,
+            onDismiss = { transactionBeingEdited = null },
+            onConfirm = { type, amount, category, description, date ->
+                onUpdateTransaction(existingTx, type, amount, category, description, date)
+                transactionBeingEdited = null
             }
         )
     }
@@ -1690,6 +1714,7 @@ private fun EmptyStateCard(
 private fun TransactionRowCard(
     transaction: TransactionEntity,
     showDateBadge: Boolean = false,
+    onEditClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     val accentColor = when {
@@ -1709,7 +1734,9 @@ private fun TransactionRowCard(
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEditClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = CardSurface),
         border = BorderStroke(1.dp, CardOutline)
@@ -1717,12 +1744,12 @@ private fun TransactionRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(badgeBg),
                 contentAlignment = Alignment.Center
@@ -1731,11 +1758,11 @@ private fun TransactionRowCard(
                     imageVector = categoryIconFor(transaction.category, transaction.type),
                     contentDescription = transaction.type,
                     tint = accentColor,
-                    modifier = Modifier.size(21.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -1779,24 +1806,36 @@ private fun TransactionRowCard(
                 )
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
 
             Text(
                 text = "$sign${formatCurrency(transaction.amount)}",
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 color = accentColor
             )
 
             IconButton(
+                onClick = onEditClick,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "Editar movimiento",
+                    tint = TextSecondary.copy(alpha = 0.8f),
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+
+            IconButton(
                 onClick = onDeleteClick,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(32.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.DeleteOutline,
                     contentDescription = "Eliminar movimiento",
                     tint = TextSecondary.copy(alpha = 0.7f),
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -1804,24 +1843,49 @@ private fun TransactionRowCard(
 }
 
 @Composable
-private fun AddTransactionDialog(
+private fun TransactionFormDialog(
     initialDate: LocalDate,
     initialType: String,
+    editingTransaction: TransactionEntity? = null,
     onDismiss: () -> Unit,
     onConfirm: (type: String, amount: Double, category: String, description: String, date: LocalDate) -> Unit
 ) {
-    var selectedType by remember(initialType) { mutableStateOf(initialType) }
-    var amountText by remember { mutableStateOf("") }
-    var selectedDate by remember(initialDate) { mutableStateOf(initialDate) }
+    val isEditMode = editingTransaction != null
 
-    val quickCategories = when (selectedType) {
+    fun categoriesFor(type: String): List<String> = when (type) {
         TransactionEntity.TYPE_INCOME -> listOf("Salario", "Freelance", "Ventas", "Negocio", "Regalo", "Otros")
         TransactionEntity.TYPE_SAVING -> listOf("Ahorro previo", "Alcancía", "Fondo emergencia", "Cuenta ahorros", "Inversión")
         else -> listOf("Alimentación", "Transporte", "Hogar", "Servicios", "Compras", "Salud", "Ocio", "Educación", "Otros")
     }
 
-    var categoryText by remember(selectedType) { mutableStateOf(quickCategories.first()) }
-    var descriptionText by remember { mutableStateOf("") }
+    var selectedType by remember(editingTransaction?.id, initialType) {
+        mutableStateOf(editingTransaction?.type ?: initialType)
+    }
+
+    val initialAmountFormatted = remember(editingTransaction?.id) {
+        editingTransaction?.amount?.let { amt ->
+            if (amt % 1.0 == 0.0) amt.toLong().toString() else amt.toString()
+        } ?: ""
+    }
+
+    var amountText by remember(editingTransaction?.id) { mutableStateOf(initialAmountFormatted) }
+    var selectedDate by remember(editingTransaction?.id, initialDate) { mutableStateOf(initialDate) }
+    var categoryText by remember(editingTransaction?.id, initialType) {
+        mutableStateOf(editingTransaction?.category ?: categoriesFor(initialType).first())
+    }
+    var descriptionText by remember(editingTransaction?.id) {
+        mutableStateOf(editingTransaction?.description ?: "")
+    }
+
+    val quickCategories = categoriesFor(selectedType)
+
+    fun switchType(newType: String) {
+        val oldDefaults = categoriesFor(selectedType)
+        selectedType = newType
+        if (!isEditMode || oldDefaults.any { it.equals(categoryText, ignoreCase = true) }) {
+            categoryText = categoriesFor(newType).first()
+        }
+    }
 
     val accentColor = when (selectedType) {
         TransactionEntity.TYPE_INCOME -> EmeraldIncome
@@ -1833,35 +1897,74 @@ private fun AddTransactionDialog(
         onDismissRequest = onDismiss,
         containerColor = CardSurface,
         title = {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = when (selectedType) {
-                        TransactionEntity.TYPE_SAVING -> "Agregar Ahorro Previo"
-                        TransactionEntity.TYPE_INCOME -> "Registrar Ingreso"
-                        else -> "Registrar Gasto"
+                    text = if (isEditMode) {
+                        when (selectedType) {
+                            TransactionEntity.TYPE_SAVING -> "Editar Ahorro"
+                            TransactionEntity.TYPE_INCOME -> "Editar Ingreso"
+                            else -> "Editar Gasto"
+                        }
+                    } else {
+                        when (selectedType) {
+                            TransactionEntity.TYPE_SAVING -> "Agregar Ahorro Previo"
+                            TransactionEntity.TYPE_INCOME -> "Registrar Ingreso"
+                            else -> "Registrar Gasto"
+                        }
                     },
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 18.sp,
                     color = TextPrimary
                 )
+
+                // Control rápido de fecha (< YYYY-MM-DD > + Hoy)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = "Fecha: ${selectedDate.format(DateTimeFormatter.ISO_LOCAL_DATE)}",
-                        fontSize = 12.sp,
-                        color = TextSecondary
-                    )
-                    if (selectedDate != LocalDate.now()) {
-                        Text(
-                            text = "Usar hoy",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = EmeraldIncome,
-                            modifier = Modifier.clickable { selectedDate = LocalDate.now() }
+                    IconButton(
+                        onClick = { selectedDate = selectedDate.minusDays(1) },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronLeft,
+                            contentDescription = "Día anterior",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
+                    }
+                    Text(
+                        text = selectedDate.format(DateTimeFormatter.ISO_LOCAL_DATE),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                    IconButton(
+                        onClick = { selectedDate = selectedDate.plusDays(1) },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = "Día siguiente",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    if (selectedDate != LocalDate.now()) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = EmeraldSoft,
+                            modifier = Modifier.clickable { selectedDate = LocalDate.now() }
+                        ) {
+                            Text(
+                                text = "Hoy",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldIncome,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1878,21 +1981,21 @@ private fun AddTransactionDialog(
                         label = "Gasto",
                         selected = selectedType == TransactionEntity.TYPE_EXPENSE,
                         activeColor = CoralExpense,
-                        onClick = { selectedType = TransactionEntity.TYPE_EXPENSE }
+                        onClick = { switchType(TransactionEntity.TYPE_EXPENSE) }
                     )
                     TypeSelectorPill(
                         modifier = Modifier.weight(1f),
                         label = "Ingreso",
                         selected = selectedType == TransactionEntity.TYPE_INCOME,
                         activeColor = EmeraldIncome,
-                        onClick = { selectedType = TransactionEntity.TYPE_INCOME }
+                        onClick = { switchType(TransactionEntity.TYPE_INCOME) }
                     )
                     TypeSelectorPill(
                         modifier = Modifier.weight(1f),
                         label = "Ahorro",
                         selected = selectedType == TransactionEntity.TYPE_SAVING,
                         activeColor = GoldSaving,
-                        onClick = { selectedType = TransactionEntity.TYPE_SAVING }
+                        onClick = { switchType(TransactionEntity.TYPE_SAVING) }
                     )
                 }
 
@@ -1915,7 +2018,7 @@ private fun AddTransactionDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Suma directo a tu dinero ahorrado sin descontar ni alterar tus ingresos del mes.",
+                                text = "Suma directo a tu dinero ahorrado sin descontar ni alterar tus ingresos.",
                                 fontSize = 11.sp,
                                 color = Color(0xFF92400E)
                             )
@@ -1995,7 +2098,10 @@ private fun AddTransactionDialog(
                 ),
                 shape = RoundedCornerShape(10.dp)
             ) {
-                Text("Guardar", fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (isEditMode) "Guardar cambios" else "Guardar",
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {

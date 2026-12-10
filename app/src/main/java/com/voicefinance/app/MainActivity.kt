@@ -39,6 +39,16 @@ class MainActivity : ComponentActivity() {
                             description = description,
                             date = date
                         )
+                    },
+                    onUpdateTransaction = { existing, type, amount, category, description, date ->
+                        viewModel.updateTransaction(
+                            existing = existing,
+                            type = type,
+                            amount = amount,
+                            category = category,
+                            description = description,
+                            date = date
+                        )
                     }
                 )
             }

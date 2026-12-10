@@ -222,6 +222,38 @@ class FinanceViewModel(
         }
     }
 
+    fun updateTransaction(
+        existing: TransactionEntity,
+        type: String,
+        amount: Double,
+        category: String,
+        description: String,
+        date: LocalDate
+    ) {
+        if (amount <= 0.0) return
+        val defaultCategory = when (type) {
+            TransactionEntity.TYPE_SAVING -> "Ahorro previo"
+            TransactionEntity.TYPE_INCOME -> "Salario"
+            else -> "General"
+        }
+        val defaultDesc = when (type) {
+            TransactionEntity.TYPE_SAVING -> "Ahorro guardado"
+            TransactionEntity.TYPE_INCOME -> "Ingreso registrado"
+            else -> "Gasto registrado"
+        }
+        viewModelScope.launch {
+            transactionDao.updateTransaction(
+                existing.copy(
+                    type = type,
+                    amount = amount,
+                    category = category.trim().ifBlank { defaultCategory },
+                    description = description.trim().ifBlank { defaultDesc },
+                    date = date.format(isoDateFormatter)
+                )
+            )
+        }
+    }
+
     class Factory(private val transactionDao: TransactionDao) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
