@@ -17,9 +17,9 @@ class GeminiExtractorService {
       String.fromEnvironment('GEMINI_API_KEY', defaultValue: '');
 
   static const List<String> _candidateModels = [
+    'gemini-flash-lite-latest',
     'gemini-3.8-flash',
     'gemini-flash-latest',
-    'gemini-2.5-flash',
   ];
 
   final http.Client _client;
@@ -147,7 +147,7 @@ REGLAS ESTRICTAS:
             headers: const {'Content-Type': 'application/json'},
             body: encodedBody,
           )
-          .timeout(const Duration(seconds: 25));
+          .timeout(const Duration(seconds: 45));
 
       if (response.statusCode != 404) {
         break;

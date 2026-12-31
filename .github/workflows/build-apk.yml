@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Compilar APK Flutter + OpenWakeWord
@@ -68,3 +71,14 @@ jobs:
           name: SaldoVoz-flutter-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
+
+      - name: Publicar APK directo en GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v3.0.${GITHUB_RUN_NUMBER}"
+          cp build/app/outputs/flutter-apk/app-release.apk SaldoVoz.apk
+          gh release create "$TAG" SaldoVoz.apk \
+            --title "SaldoVoz $TAG" \
+            --notes "APK Release firmado de SaldoVoz (Flutter + OpenWakeWord + Gemini Flash-Lite)." \
+            --latest || gh release upload "$TAG" SaldoVoz.apk --clobber
