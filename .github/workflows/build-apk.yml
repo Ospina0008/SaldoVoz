@@ -40,15 +40,19 @@ jobs:
           fi
           ls -lh android/app/src/main/assets/models/
 
-      - name: Preparar wrapper Gradle de Android (sin sobrescribir archivos)
+      - name: Copiar wrapper Gradle oficial de Flutter (sin alterar archivos del proyecto)
         run: |
-          flutter create --platforms=android --org com.voicefinance --project-name saldovoz .
+          flutter create --platforms=android /tmp/flutter_gradle_template
+          cp /tmp/flutter_gradle_template/android/gradlew android/gradlew
+          cp /tmp/flutter_gradle_template/android/gradlew.bat android/gradlew.bat
+          cp /tmp/flutter_gradle_template/android/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/gradle-wrapper.jar
           chmod +x android/gradlew
 
-      - name: Instalar dependencias Flutter y analizar código
+      - name: Instalar dependencias, analizar y ejecutar tests
         run: |
           flutter pub get
           flutter analyze --no-fatal-infos
+          flutter test
 
       - name: Compilar APK Release firmado (Flutter + OpenWakeWord)
         env:
